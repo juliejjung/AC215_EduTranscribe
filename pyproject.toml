@@ -7,7 +7,20 @@ authors = [
     { name = "juliejjung", email = "juliejung@g.harvard.edu" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "numpy>=2.5.4",
+    "openai>=3.31.0",
+    "openpyxl>=3.1.5",
+    "pandas>=3.0.6",
+    "pydantic>=2.14.1",
+    "pypdf>=6.20.1",
+    "python-docx>=1.2.0",
+    "python-dotenv>=1.2.4",
+    "requests>=2.34.2",
+    "scikit-learn>=1.9.1",
+    "tenacity>=9.2.1",
+    "tqdm>=4.70.1",
+]
 
 [project.scripts]
 ac215project = "ac215project:main"
