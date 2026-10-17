@@ -1,0 +1,17 @@
+services:
+  data-processor:
+    build:
+      context: ./src/data-processor
+    env_file:
+      - .env
+    command:
+      - "--input"
+      - "/pdf_data"
+      - "--output"
+      - "/outputs"
+      - "--student-data"
+      - "/student_data/combined_data.xlsx"
+    volumes:
+      - "${PRIVATE_PDF_DIR}:/pdf_data:ro"
+      - "${PRIVATE_STUDENT_DATA_DIR}:/student_data:ro"
+      - "${PRIVATE_OUTPUT_DIR}:/outputs"
