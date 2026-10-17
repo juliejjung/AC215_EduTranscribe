@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import pymupdf
 
-
+# Regex pattern to match PDF filenames
 FILENAME_PATTERN = re.compile(
     r"^(?P<student_id>\d+)_"
     r"(?P<instrument>TEWL|Beaver|WIAT)"
@@ -13,38 +13,91 @@ FILENAME_PATTERN = re.compile(
     flags=re.IGNORECASE,
 )
 
-# for storing one student's composition information
+
+# class to represent a composition of PDF files for a student-instrument
 @dataclass
 class Composition:
     student_id: str
     instrument: str
     files: list[Path]
 
-# Find and group PDFs into one record per student and instrument
-# input_dir - directory path
+
+# Extract student ID, instrument, and side from a PDF filename
+# path - PDF file path
+# return - dict with student_id, instrument, side if filename matches pattern, else None
+def parse_filename(path: Path | str) -> dict | None:
+    path = Path(path)
+
+    # match filename against regex pattern
+    match = FILENAME_PATTERN.match(path.name)
+
+    if match is None:
+        return None
+
+    # return dict with extracted values
+    return {
+        "student_id": match.group("student_id"),
+        "instrument": match.group("instrument").upper(),
+        "side": match.group("side"),
+    }
+
+# Sort front files before back files
+# path - PDF file path
+# return - tuple with 0 for front, 1 for back, and filename
+def front_before_back(path: Path) -> tuple[int, str]:
+    parsed = parse_filename(path)
+
+    if parsed is None:
+        return (99, path.name)
+
+    side = parsed["side"]
+
+    if side is None or side.lower() == "front":
+        order = 0
+    else:
+        order = 1
+
+    return (order, path.name)
+
+# Group PDFs into one composition per student-instrument
+# input_dir - directory containing PDF files
 # return - list of Composition objects
 def find_compositions(input_dir: Path) -> list[Composition]:
-    # group PDFs by student_id and instrument
+    # groups PDFs by student ID-instrument
     grouped: dict[tuple[str, str], list[Path]] = {}
 
-    # search for all PDFs in the input directory and its subdirectories
-    for pdf_path in sorted(input_dir.rglob("*.pdf")):
-        match = FILENAME_PATTERN.match(pdf_path.name)
-
-        if match is None:
-            print(f"WARNING: Could not parse filename: {pdf_path.name}")
+    # iterate through all files in input_dir and subdirectories
+    for pdf_path in sorted(input_dir.rglob("*")):
+        if not pdf_path.is_file():
             continue
 
-        student_id = match.group("student_id")
-        instrument = match.group("instrument").upper()
+        if pdf_path.suffix.lower() != ".pdf":
+            continue
 
-        key = (student_id, instrument)
+        parsed = parse_filename(pdf_path)
+
+        # if filename doesn't match pattern
+        if parsed is None:
+            print(
+                f"WARNING: Could not parse filename: "
+                f"{pdf_path.name}"
+            )
+            continue
+
+        # group PDFs by student ID-instrument
+        key = (
+            parsed["student_id"],
+            parsed["instrument"],
+        )
+
         grouped.setdefault(key, []).append(pdf_path)
 
     compositions = []
 
-    # sort the groups and create Composition objects
-    for (student_id, instrument), files in sorted(grouped.items()):
+    # sort groups and create Composition objects
+    for (student_id, instrument), files in sorted(
+        grouped.items()
+    ):
         files = sorted(files, key=front_before_back)
 
         compositions.append(
@@ -57,59 +110,60 @@ def find_compositions(input_dir: Path) -> list[Composition]:
 
     return compositions
 
-# Sort Front before Back
-# path - PDF file path
-# return - tuple of (order, filename) where order if 0 for Front and 1 for Back, and filename is the original filename
-def front_before_back(path: Path) -> tuple[int, str]:
-    # extract the side (Front or Back) from the filename
-    match = FILENAME_PATTERN.match(path.name)
 
-    # if the filename doesn't match the pattern
-    if match is None:
-        return (99, path.name)
-
-    side = match.group("side")
-
-    # if the side is not specified or is "Front", return 0, otherwise 1
-    if side is None or side.lower() == "front":
-        order = 0
-    else:
-        order = 1
-
-    return (order, path.name)
-
-# Render every PDF page into sequential PNG files
-# composition - Composition object
-# output_dir - directory to save rendered images
-# dpi - dots per inch
-# return - list of output PNG file paths
+# Render every PDF page into PNG files
+# composition - Composition object containing student ID, instrument, PDF files
+# output_dir - directory to save rendered PNG files
+# dpi - resolution of rendered PNG files
+# return - list of Paths to rendered PNG files
 def render_composition(
     composition: Composition,
     output_dir: Path,
     dpi: int = 200,
 ) -> list[Path]:
-    record_id = f"{composition.student_id}_{composition.instrument}"
-    record_output_dir = output_dir / "processed" / "images" / record_id
-    record_output_dir.mkdir(parents=True, exist_ok=True)
+    """Render every PDF page into PNG files."""
+
+    record_id = (
+        f"{composition.student_id}_"
+        f"{composition.instrument}"
+    )
+
+    record_output_dir = (
+        output_dir
+        / "processed"
+        / "images"
+        / record_id
+    )
+
+    record_output_dir.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
     output_paths = []
     page_number = 1
 
+    # iterate through each PDF file in composition and render each page to PNF
     for pdf_path in composition.files:
+        # open PDF file
         with pymupdf.open(pdf_path) as document:
             for page in document:
                 output_path = (
                     record_output_dir
-                    / f"{record_id}_page_{page_number:03d}.png"
+                    / f"{record_id}_page_"
+                    f"{page_number:03d}.png"
                 )
 
+                # render page to pixmap with specified dpi
                 pixmap = page.get_pixmap(
                     dpi=dpi,
                     alpha=False,
                 )
 
+                # save pixmap to output path
                 pixmap.save(str(output_path))
 
+                # append output path to list and increase page number
                 output_paths.append(output_path)
                 page_number += 1
 
