@@ -57,7 +57,7 @@ def load_student_data(path: Path) -> pd.DataFrame:
         dtype={"ST_ID": "string"},
     )
 
-    df = df[df["grade"] == "G2"].copy()
+    data = data[data["grade"] == "G2"].copy()
 
     missing_columns = REQUIRED_COLUMNS - set(data.columns)
 
