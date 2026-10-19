@@ -1,22 +1,23 @@
-.venv/
-.env
 
 # Python-generated files
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
+.DS_Store
 
 # Local SQLite databases
 *.db
 *.db-shm
 *.db-wal
 
-# Private environment files
+# Private environment files and API credentials
 .env
 .env.*
 !.env.example
 
-# Private student data
-data/private/
+# Private student and research data
+/data/
 src/backend/data/
+src/ocr-agent/samples/
+src/ocr-agent/outputs/

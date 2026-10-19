@@ -1,0 +1,24 @@
+
+# Exclude everything by default
+**
+
+# Only include required workspace files
+!pyproject.toml
+!uv.lock
+!README.md
+
+!src/
+!src/data-processor/
+!src/data-processor/pyproject.toml
+
+!src/ocr-agent/
+!src/ocr-agent/pyproject.toml
+!src/ocr-agent/app/
+!src/ocr-agent/app/**
+!src/ocr-agent/tests/
+!src/ocr-agent/tests/**
+
+# Exclude caches and local artifacts
+**/__pycache__/
+**/*.pyc
+**/.DS_Store
