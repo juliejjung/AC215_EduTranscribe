@@ -110,6 +110,39 @@ uv run pytest -q
 cd src/frontend
 uv run pytest -q
 ```
+## System Architecture
+
+```mermaid
+flowchart TD
+    A["Student Writing Assessments<br/>(PDFs + Student Metadata)"]
+    B["Data Processor<br/>PDF Preprocessing + Image Extraction"]
+    C[("Preprocessed Dataset<br/>Page Images + Manifest CSV")]
+
+    D["FastAPI Backend<br/>Port 8000"]
+    E["OCR Agent<br/>Port 8001"]
+    F[("SQLite Database<br/>AI Predictions + Teacher Reviews")]
+    G["Streamlit Frontend<br/>Port 8501"]
+    H["Teacher<br/>Reviews and Corrects Transcriptions"]
+
+    A --> B
+    B --> C
+    C -->|"Read-only data mount"| D
+
+    G <-->|"REST API"| D
+    D <-->|"Transcription requests and results"| E
+    D <-->|"Save and retrieve records"| F
+    H <-->|"Human-in-the-loop review"| G
+
+    classDef input fill:#E8F1FF,stroke:#477DB3,color:#172B4D
+    classDef processing fill:#E9F5EC,stroke:#45865A,color:#173C27
+    classDef storage fill:#FFF1D9,stroke:#C28A29,color:#553B10
+    classDef ui fill:#F1EAFE,stroke:#9065BF,color:#382257
+
+    class A input
+    class B,D,E processing
+    class C,F storage
+    class G,H ui
+```
 
 ## Demonstration Workflow
 
