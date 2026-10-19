@@ -37,4 +37,5 @@ dev = [
 [tool.uv.workspace]
 members = [
     "src/data-processor",
+    "src/ocr-agent",
 ]

@@ -1,0 +1,226 @@
+import io
+from PIL import Image
+from fastapi.testclient import TestClient
+from app.main import app
+
+client = TestClient(app)
+
+
+def png_bytes():
+    buffer = io.BytesIO()
+    Image.new("RGB", (16, 16), "white").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_health():
+    assert client.get("/health").json()["status"] == "ok"
+
+
+def test_mock_transcription():
+    response = client.post("/transcribe", files={"file": ("sample.png", png_bytes(), "image/png")})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "mock_only"
+    assert result["is_mock"] is True
+    assert result["transcription"] is None
+
+
+def test_invalid_image():
+    response = client.post("/transcribe", files={"file": ("fake.png", b"not-an-image", "image/png")})
+    assert response.status_code == 415
+
+
+def test_empty_image():
+    response = client.post("/transcribe", files={"file": ("empty.png", b"", "image/png")})
+    assert response.status_code == 400
+
+
+def pdf_bytes(pages=2):
+    import fitz
+    doc = fitz.open()
+    for i in range(pages):
+        p = doc.new_page(width=250, height=180)
+        p.insert_text((20, 40), f'Sample handwriting page {i + 1}')
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_pdf_upload_two_pages():
+    response = client.post('/transcribe', files={'file': ('pages.pdf', pdf_bytes(), 'application/pdf')})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['file_type'] == 'pdf'
+    assert result['page_count'] == 2
+    assert [p['page_number'] for p in result['pages']] == [1, 2]
+    assert all(p['transcription'] is None for p in result['pages'])
+
+
+def test_pdf_upload_bad_bytes():
+    response = client.post('/transcribe', files={'file': ('bad.pdf', b'%PDF-bad', 'application/pdf')})
+    assert response.status_code == 415
+
+
+def test_manifest_endpoints(tmp_path, monkeypatch):
+    import csv
+    from app import main
+    out = tmp_path / 'outputs'
+    (out / 'reports').mkdir(parents=True)
+    (out / 'processed' / 'images').mkdir(parents=True)
+    image_path = out / 'processed' / 'images' / 'page.png'
+    image_path.write_bytes(png_bytes())
+    with (out / 'reports' / 'agent_input_manifest.csv').open('w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=['record_id', 'instrument', 'rendered_page_paths', 'verbatim_text', 'preprocessing_version'])
+        writer.writeheader()
+        writer.writerow({'record_id': 'record1', 'instrument': 'writing', 'rendered_page_paths': '["processed/images/page.png"]', 'verbatim_text': 'PRIVATE LABEL', 'preprocessing_version': 'v1'})
+    monkeypatch.setattr(main, 'DATA_OUTPUT_DIR', out)
+    monkeypatch.setattr(main, 'MANIFEST_PATH', out / 'reports' / 'agent_input_manifest.csv')
+    result = client.get('/responses').json()
+    assert result['total'] == 1
+    assert 'PRIVATE LABEL' not in str(result)
+    assert client.get('/responses/record1').status_code == 200
+    assert client.get('/responses/record1/pages/1/image').content == png_bytes()
+    assert client.get('/responses/record1/pages/2/image').status_code == 404
+
+
+
+from unittest.mock import AsyncMock, patch
+
+from app.main import call_ocr
+
+
+def test_ocr_response_mapping():
+    """Verify backend maps the OCR HTTP response correctly."""
+    import asyncio
+    import httpx
+
+    request = httpx.Request(
+        "POST", "http://ocr-test/transcribe"
+    )
+
+    response = httpx.Response(
+        200,
+        json={
+            "transcription": "I lik my dog",
+            "adult_readable": "I like my dog",
+            "model": "test-model",
+        },
+        request=request,
+    )
+
+    async def run_test():
+        with patch("app.main.OCR_SERVICE_URL", "http://ocr-test"):
+            with patch(
+                "httpx.AsyncClient.post",
+                new_callable=AsyncMock,
+                return_value=response,
+            ):
+                return await call_ocr(
+                    b"synthetic-image",
+                    "image/png",
+                    1,
+                )
+
+    result = asyncio.run(run_test())
+
+    assert result.transcription == "I lik my dog"
+    assert result.status == "completed"
+    assert result.model == "test-model"
+
+
+
+from unittest.mock import AsyncMock, patch
+from fastapi.testclient import TestClient
+from app.main import app
+
+def test_composition_ocr_mapping():
+    client = TestClient(app)
+
+    fake_result = {
+        "verbatim": "I lik my dog",
+        "adult_readable": "I like my dog",
+        "description": "Synthetic handwriting example",
+        "uncertain_spans": [],
+        "notes": [],
+        "needs_review": False,
+    }
+
+    # Test the OCR adapter independently of a real dataset.
+    from app.main import call_composition_ocr
+    import asyncio
+
+    with patch(
+        "app.main.OCR_SERVICE_URL",
+        "http://test-ocr",
+    ):
+        with patch(
+            "app.main.httpx.AsyncClient.post",
+            new_callable=AsyncMock,
+        ) as mock_post:
+            import httpx
+
+            request = httpx.Request(
+                "POST",
+                "http://test-ocr/transcribe-composition"
+            )
+            mock_post.return_value = httpx.Response(
+                200,
+                json=fake_result,
+                request=request,
+            )
+
+            result = asyncio.run(
+                call_composition_ocr([
+                    (b"synthetic-page-1", "image/png"),
+                    (b"synthetic-page-2", "image/png"),
+                ])
+            )
+
+    assert result["verbatim"] == "I lik my dog"
+    assert result["needs_review"] is False
+    assert mock_post.call_count == 1
+    assert len(mock_post.call_args.kwargs["files"]) == 2
+
+
+
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+
+
+from unittest.mock import patch
+
+from app.main import to_submission
+
+
+def test_submission_includes_saved_ocr():
+    manifest_record = {
+        "record_id": "synthetic_001",
+        "student_id": "synthetic",
+        "instrument": "BEAVER",
+        "rendered_page_paths": '["processed/images/test.png"]',
+    }
+
+    saved_result = {
+        "ai_status": "completed",
+        "review_status": "not_reviewed",
+        "ai_transcription": "[SYNTHETIC MOCK] I lik my dog",
+        "ai_interpretation": "[SYNTHETIC MOCK] I like my dog",
+        "teacher_transcription": None,
+        "teacher_interpretation": None,
+        "teacher_notes": None,
+        "reviewed_at": None,
+    }
+
+    with patch(
+        "app.main.get_saved_submission",
+        return_value=saved_result,
+    ):
+        result = to_submission(manifest_record)
+
+    assert result["ai_status"] == "completed"
+    assert result["ai_transcription"] == (
+        "[SYNTHETIC MOCK] I lik my dog"
+    )
+    assert result["review_status"] == "not_reviewed"

@@ -1,0 +1,98 @@
+[
+  {
+    "record_id": "900001_BEAVER",
+    "student_id": "900001",
+    "instrument": "BEAVER",
+    "num_pages": 1,
+    "ai_status": "completed",
+    "review_status": "not_reviewed",
+    "ai_transcription": "the bevr bild a dam with stiks and mud. he wrks all nite",
+    "ai_interpretation": "The beaver built a dam with sticks and mud. He works all night."
+  },
+  {
+    "record_id": "900001_TEWL",
+    "student_id": "900001",
+    "instrument": "TEWL",
+    "num_pages": 1,
+    "ai_status": "completed",
+    "review_status": "approved",
+    "ai_transcription": "I lik my dog he is fun we play bal at the prk",
+    "ai_interpretation": "I like my dog. He is fun. We play ball at the park.",
+    "teacher_transcription": "I lik my dog he is fun we play bal at the prk",
+    "teacher_interpretation": "I like my dog. He is fun. We play ball at the park.",
+    "teacher_notes": "",
+    "reviewed_at": "2026-10-10T14:05:00"
+  },
+  {
+    "record_id": "900002_WIAT",
+    "student_id": "900002",
+    "instrument": "WIAT",
+    "num_pages": 2,
+    "ai_status": "completed",
+    "review_status": "not_reviewed",
+    "ai_transcription": "my favrit game is tag becus I run fast and my frends chas me. then we go insid and hav a snak and drink wotr",
+    "ai_interpretation": "My favorite game is tag because I run fast and my friends chase me. Then we go inside and have a snack and drink water."
+  },
+  {
+    "record_id": "900002_BEAVER",
+    "student_id": "900002",
+    "instrument": "BEAVER",
+    "num_pages": 1,
+    "ai_status": "processing",
+    "review_status": "not_reviewed"
+  },
+  {
+    "record_id": "900003_TEWL",
+    "student_id": "900003",
+    "instrument": "TEWL",
+    "num_pages": 1,
+    "ai_status": "completed",
+    "review_status": "flagged",
+    "ai_transcription": "I wnt to the sor wth my mom we bot aplz",
+    "ai_interpretation": "I went to the store with my mom. We bought apples.",
+    "teacher_transcription": "I wnt to the sor wth my mom we bot aplz",
+    "teacher_interpretation": "I went to the store with my mom. We bought apples.",
+    "teacher_notes": "Is 'sor' store or shore? Check with student.",
+    "reviewed_at": "2026-10-11T09:30:00"
+  },
+  {
+    "record_id": "900003_WIAT",
+    "student_id": "900003",
+    "instrument": "WIAT",
+    "num_pages": 1,
+    "ai_status": "failed",
+    "review_status": "not_reviewed"
+  },
+  {
+    "record_id": "900004_BEAVER",
+    "student_id": "900004",
+    "instrument": "BEAVER",
+    "num_pages": 1,
+    "ai_status": "completed",
+    "review_status": "edited",
+    "ai_transcription": "beevrs hav big teth to cut tres",
+    "ai_interpretation": "Beavers have big teeth to cut trees.",
+    "teacher_transcription": "beevrs hav big teth to cut tres down",
+    "teacher_interpretation": "Beavers have big teeth to cut trees down.",
+    "teacher_notes": "AI missed the last word.",
+    "reviewed_at": "2026-10-12T11:15:00"
+  },
+  {
+    "record_id": "900004_TEWL",
+    "student_id": "900004",
+    "instrument": "TEWL",
+    "num_pages": 1,
+    "ai_status": "pending",
+    "review_status": "not_reviewed"
+  },
+  {
+    "record_id": "900005_WIAT",
+    "student_id": "900005",
+    "instrument": "WIAT",
+    "num_pages": 1,
+    "ai_status": "completed",
+    "review_status": "not_reviewed",
+    "ai_transcription": "wen it snos I mak a snoman with a carit nos",
+    "ai_interpretation": "When it snows, I make a snowman with a carrot nose."
+  }
+]
