@@ -1,2 +1,22 @@
 .venv/
 .env
+
+# Python-generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local SQLite databases
+*.db
+*.db-shm
+*.db-wal
+
+# Private environment files
+.env
+.env.*
+!.env.example
+
+# Private student data
+data/private/
+src/backend/data/
