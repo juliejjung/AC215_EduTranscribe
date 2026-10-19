@@ -1,2 +1,135 @@
-# ac215project
-This is our AC215 project on reliable handwriting transcription and rubric-based feedback for early elementary school student writing
+# Human-in-the-Loop AI-Assisted Assessment of Young Learners' Writing
+
+## Project Overview
+
+This project develops a human-in-the-loop application to assist educators with reviewing handwritten writing samples from young learners in grades 1–3.
+
+The system processes scanned student writing, generates an AI-assisted verbatim transcription and a separate adult-readable interpretation, and provides an interface for teachers to inspect, correct, and approve the results.
+
+The purpose is to reduce repetitive manual transcription work while keeping educators responsible for final review. The original spelling and language of student responses are preserved in the verbatim output rather than automatically corrected.
+
+## System Architecture
+
+The application consists of four main components:
+
+| Component | Role |
+|---|---|
+| Data processor | Preprocesses source documents, generates page images, and creates a manifest of writing samples |
+| OCR agent | Provides handwriting transcription and adult-readable interpretation; supports mock mode for integration testing |
+| FastAPI backend | Manages API requests, document retrieval, OCR orchestration, and review persistence |
+| Streamlit frontend | Allows educators to browse writing samples, inspect transcriptions, and submit corrections |
+
+SQLite stores generated predictions and teacher-reviewed content separately.
+
+## Milestone 2 Implementation
+
+The current implementation includes:
+
+- A preprocessed dataset manifest and associated page images.
+- Backend endpoints for retrieving submissions, document images, and OCR results.
+- OCR integration supporting individual images and multipage compositions.
+- A Streamlit dashboard for browsing student writing submissions.
+- A document browser for initiating transcription.
+- A writing review interface for inspecting and correcting predictions.
+- SQLite storage for AI-generated output and teacher corrections.
+- Docker Compose orchestration of the frontend, backend, and OCR agent.
+- Automated tests for the backend, OCR agent, and frontend.
+
+The Dockerized application currently uses **mock OCR mode** for end-to-end integration testing. Mock results are synthetic placeholders and do not represent actual transcription accuracy.
+
+## Running the Application Locally
+
+### Prerequisites
+
+- Docker Desktop with Docker Compose
+- Access to the authorized preprocessed dataset
+- A local `.env` configuration file containing the dataset path
+
+### Configuration
+
+Create a `.env` file in the repository root:
+
+```dotenv
+PRIVATE_OUTPUT_DIR=/absolute/path/to/AC215_preprocessed_output
+```
+
+The preprocessed output directory should contain:
+
+```text
+AC215_preprocessed_output/
+├── reports/
+│   └── agent_input_manifest.csv
+└── processed/
+    └── images/
+        └── ...
+```
+
+The dataset is mounted into the backend container as read-only storage. Private student files and credentials must not be committed to the Git repository.
+
+### Launch
+
+From the repository root, run:
+
+```bash
+docker compose up -d --build
+```
+
+Open the application at:
+
+- Streamlit: http://127.0.0.1:8501
+- Backend health: http://127.0.0.1:8000/health
+- FastAPI documentation: http://127.0.0.1:8000/docs
+
+To stop the application:
+
+```bash
+docker compose down
+```
+
+Do not use `docker compose down -v` if you need to preserve the application's SQLite data volume.
+
+### Running Automated Tests
+
+**Backend**
+
+```bash
+cd src/backend
+uv run pytest -q
+```
+
+**OCR agent**
+
+```bash
+cd src/ocr-agent
+uv run pytest -q
+```
+
+**Frontend**
+
+```bash
+cd src/frontend
+uv run pytest -q
+```
+
+## Demonstration Workflow
+
+1. Open the Streamlit Class Dashboard to browse available writing samples.
+2. Select a submission and inspect its source handwriting image.
+3. Open Processed Documents, select a matched record, and initiate transcription.
+4. Review the resulting synthetic mock output.
+5. Return to Writing Review, edit the transcription or interpretation, and save the teacher review.
+6. Reopen the submission to verify that the teacher's corrections are retained separately from the AI output.
+
+## Current Limitations and Next Steps
+
+- **Real OCR evaluation:** Run approved real-model experiments and quantify transcription performance using Character Error Rate (CER) and Word Error Rate (WER).
+- **Uncertainty estimation:** Evaluate whether automatically flagged predictions correspond to genuinely difficult or incorrect transcriptions.
+- **Teacher workflow evaluation:** Measure review burden, correction frequency, and usability.
+- **Generalizability:** Evaluate performance across different handwriting styles, grade levels, assessment instruments, and student populations.
+- **Privacy and deployment:** The current implementation is intended for authorized local development and testing. Broader deployment requires appropriate access controls and review of data-handling procedures.
+
+## Data Privacy
+
+The application processes student writing samples, which may contain sensitive educational information. Input documents, image outputs, linked student metadata, local SQLite databases, and credentials must remain outside version control.
+
+External model processing of student data must be explicitly authorized before enabling real OCR requests.
