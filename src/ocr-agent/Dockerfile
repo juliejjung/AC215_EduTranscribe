@@ -24,4 +24,5 @@ RUN uv sync --frozen --package ocr-agent --group dev
 WORKDIR /workspace/src/ocr-agent
 
 # Default command: display pipeline instructions
-CMD ["uv", "run", "--no-sync", "python", "-m", "app.run_pipeline", "--help"]
+EXPOSE 8001
+CMD ["uv", "run", "--no-sync", "uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8001"]

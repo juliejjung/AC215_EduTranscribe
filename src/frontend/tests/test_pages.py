@@ -96,11 +96,14 @@ def test_thumbnails(monkeypatch):
 # Test that the dashboard shows the sidebar link
 # (AppTest only reports sidebar content on an app's first run, so hiding the
 # link on Writing Review, after a page switch, is checked manually)
-def test_sidebar_link_on_dashboard(monkeypatch):
+def test_sidebar_navigation_on_dashboard(monkeypatch):
     at = run_app(monkeypatch)
 
-    assert len(at.sidebar.get("page_link")) == 1
-    assert len(at.sidebar.warning) == 1
+    assert len(at.exception) == 0
+    assert len(at.sidebar.get("page_link")) == 0
+
+    # Streamlit navigation is provided through st.navigation()
+    # rather than an explicit st.page_link().
 
 
 # ---------- Writing Review ----------

@@ -27,14 +27,18 @@ review_page = st.Page(
     icon="📝",
 )
 
+processed_page = st.Page(
+    "pages/processed_documents.py",
+    title="Processed Documents",
+    icon="📄",
+)
+
 # hide the default page menu so the sidebar shows only the dashboard;
 # Writing Review is opened from a dashboard row with st.switch_page
-page = st.navigation([dashboard_page, review_page], position="hidden")
-
-# on Writing Review, leave only through its "Back to Dashboard" button,
-# which checks for unsaved edits first
-if page is not review_page:
-    st.sidebar.page_link(dashboard_page)
+page = st.navigation(
+    [dashboard_page, review_page, processed_page],
+    position="sidebar",
+)
 
 if os.environ.get("API_BASE_URL"):
     st.sidebar.caption(f"Backend: {os.environ['API_BASE_URL']}")

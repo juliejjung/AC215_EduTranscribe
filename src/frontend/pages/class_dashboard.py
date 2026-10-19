@@ -73,11 +73,52 @@ filtered = [
 if not filtered:
     st.info("No writing samples match your search or filters.")
     st.stop()
+    
+
+# -----------------------------------------
+# Pagination: show 20 submissions at a time
+# -----------------------------------------
+
+PAGE_SIZE = 20
+
+total_pages = max(
+    1,
+    (len(filtered) + PAGE_SIZE - 1) // PAGE_SIZE
+)
+
+if "dashboard_page_number" not in st.session_state:
+    st.session_state.dashboard_page_number = 1
+
+current_page = min(
+    st.session_state.dashboard_page_number,
+    total_pages
+)
+
+current_page = st.number_input(
+    "Page",
+    min_value=1,
+    max_value=total_pages,
+    value=current_page,
+    step=1,
+)
+
+st.session_state.dashboard_page_number = current_page
+
+start = (current_page - 1) * PAGE_SIZE
+end = start + PAGE_SIZE
+
+page_submissions = filtered[start:end]
+
+st.caption(
+    f"Showing {start + 1}–"
+    f"{min(end, len(filtered))} of {len(filtered)} submissions"
+)
+
 
 # page images don't change, so make each thumbnail once per session
 thumbnails = st.session_state.setdefault("thumbnails", {})
 
-for s in filtered:
+for s in page_submissions:
     if s.record_id not in thumbnails:
         thumbnails[s.record_id] = thumbnail_data_uri(
             client.get_page_image(s.record_id, 1)
@@ -94,7 +135,7 @@ table = pd.DataFrame(
             "AI status": AI_STATUS_LABELS[s.ai_status],
             "Review status": REVIEW_STATUS_LABELS[s.review_status],
         }
-        for s in filtered
+        for s in page_submissions
     ]
 )
 
@@ -124,9 +165,15 @@ event = st.dataframe(
 # row positions refer to the original order, even if the table is sorted
 selected_rows = event.selection.rows
 
+
 if selected_rows:
-    # Previous / Next on the review page follow this filtered list
-    st.session_state.review_queue = [s.record_id for s in filtered]
-    st.session_state.selected_record_id = filtered[selected_rows[0]].record_id
+    st.session_state.review_queue = [
+        s.record_id for s in page_submissions
+    ]
+
+    st.session_state.selected_record_id = (
+        page_submissions[selected_rows[0]].record_id
+    )
+
     st.session_state.table_version = table_version + 1
     st.switch_page(REVIEW_PAGE)
