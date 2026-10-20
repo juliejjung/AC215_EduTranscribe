@@ -1,5 +1,44 @@
+
 services:
+  ocr-agent:
+    build:
+      context: .
+      dockerfile: src/ocr-agent/Dockerfile
+    environment:
+      OCR_MODE: mock
+    expose:
+      - "8001"
+
+  backend:
+    build:
+      context: ./src/backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      OCR_SERVICE_URL: http://ocr-agent:8001
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-20971520}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-10}
+      DATA_OUTPUT_DIR: /data/outputs
+      DATABASE_PATH: /app/data/assessment.db
+    volumes:
+      - "${PRIVATE_OUTPUT_DIR:-./data/private/outputs}:/data/outputs:ro"
+      - sqlite-data:/app/data
+    depends_on:
+      - ocr-agent
+
+  frontend:
+    build:
+      context: ./src/frontend
+    ports:
+      - "127.0.0.1:8501:8501"
+    environment:
+      API_BASE_URL: http://backend:8000
+    depends_on:
+      - backend
+
   data-processor:
+    profiles:
+      - preprocessing
     build:
       context: ./src/data-processor
     env_file:
@@ -12,6 +51,9 @@ services:
       - "--student-data"
       - "/student_data/combined_data.xlsx"
     volumes:
-      - "${PRIVATE_PDF_DIR}:/pdf_data:ro"
-      - "${PRIVATE_STUDENT_DATA_DIR}:/student_data:ro"
-      - "${PRIVATE_OUTPUT_DIR}:/outputs"
+      - "${PRIVATE_PDF_DIR:-./data/private/pdfs}:/pdf_data:ro"
+      - "${PRIVATE_STUDENT_DATA_DIR:-./data/private/student_data}:/student_data:ro"
+      - "${PRIVATE_OUTPUT_DIR:-./data/private/outputs}:/outputs"
+
+volumes:
+  sqlite-data:
