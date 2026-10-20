@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1580" viewBox="0 0 1280 1580" role="img" aria-labelledby="title desc">
+  <title id="title">EduTranscribe – Processed Documents wireframe</title>
+  <desc id="desc">Low-fidelity wireframe of the Processed Documents page as implemented in src/frontend/pages/processed_documents.py: document picker, page images, and the AI handwriting transcription section with its results.</desc>
+  <style>
+    .t{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#111827}
+    .h1{font-size:28px;font-weight:700}
+    .h2{font-size:20px;font-weight:700}
+    .h3{font-size:16px;font-weight:700}
+    .b{font-size:14px}
+    .s{font-size:13px}
+    .xs{font-size:12px}
+    .bold{font-weight:600}
+    .m{fill:#6b7280}
+    .frame{fill:#fff;stroke:#d1d5db;stroke-width:1.5}
+    .side{fill:#f3f4f6}
+    .box{fill:#fff;stroke:#d1d5db}
+    .in{fill:#f3f4f6;stroke:#d1d5db}
+    .note{fill:#f9fafb;stroke:#d1d5db}
+    .bar{fill:#e5e7eb}
+    .line{stroke:#e5e7eb}
+    .paper{stroke:#e5e7eb;stroke-width:1.5}
+    .ink{fill:#d1d5db}
+    .active{fill:#e5e7eb}
+    .cond{fill:none;stroke:#9ca3af;stroke-dasharray:6 4}
+    .btn{fill:#374151}
+    .btnt{fill:#fff;font-weight:600;text-anchor:middle}
+    .mk{fill:#2563eb}
+    .mkt{fill:#fff;font-size:12px;font-weight:700;text-anchor:middle}
+  </style>
+
+  <rect width="1280" height="1580" fill="#fff"/>
+
+  <!-- heading -->
+  <text x="24" y="38" class="t h3" style="font-size:22px">EduTranscribe · Processed Documents</text>
+  <text x="24" y="62" class="t s m">Milestone 2 wireframe of the implemented page (src/frontend/pages/processed_documents.py on main)</text>
+
+  <!-- app frame + sidebar -->
+  <rect x="24" y="80" width="1232" height="1250" rx="10" class="frame"/>
+  <path d="M34 81 H264 V1329 H34 Q25 1329 25 1320 V90 Q25 81 34 81 Z" class="side"/>
+  <rect x="48" y="109" width="14" height="14" rx="3" class="bar" style="fill:#d1d5db"/>
+  <text x="72" y="121" class="t b">Class Dashboard</text>
+  <rect x="48" y="145" width="14" height="14" rx="3" class="bar" style="fill:#d1d5db"/>
+  <text x="72" y="157" class="t b">Writing Review</text>
+  <rect x="36" y="172" width="216" height="32" rx="6" class="active"/>
+  <rect x="48" y="181" width="14" height="14" rx="3" class="bar" style="fill:#9ca3af"/>
+  <text x="72" y="193" class="t b bold">Processed Documents</text>
+  <line x1="40" y1="220" x2="248" y2="220" class="line"/>
+  <text x="40" y="244" class="t xs m">Backend: &lt;API_BASE_URL&gt;</text>
+
+  <!-- title -->
+  <text x="300" y="138" class="t h1">Processed Handwriting Documents</text>
+  <text x="300" y="164" class="t s m">Preprocessed documents. Student metadata and reference transcriptions have not been verified.</text>
+
+  <!-- loaded -->
+  <rect x="300" y="184" width="920" height="40" rx="6" class="note"/>
+  <text x="316" y="209" class="t b">Loaded N documents</text>
+
+  <!-- picker -->
+  <text x="300" y="254" class="t s">Select a document</text>
+  <rect x="300" y="262" width="920" height="36" rx="6" class="in"/>
+  <text x="314" y="285" class="t s">Document 1 — WIAT (2 pages)</text>
+  <path d="M1199 276 l5 6 l5 -6" fill="none" stroke="#6b7280" stroke-width="1.5"/>
+  <text x="300" y="326" class="t b">Pages: 2</text>
+  <text x="300" y="350" class="t b">Metadata matching: matched</text>
+
+  <!-- page images -->
+  <rect x="300" y="368" width="920" height="200" rx="4" class="box"/>
+  <path d="M330 410 H1190 M330 450 H1190 M330 490 H1190 M330 530 H1190" class="paper"/>
+  <rect x="340" y="392" width="420" height="12" rx="6" class="ink"/>
+  <rect x="340" y="432" width="560" height="12" rx="6" class="ink"/>
+  <rect x="340" y="472" width="300" height="12" rx="6" class="ink"/>
+  <text x="760" y="588" class="t s m" text-anchor="middle">Page 1</text>
+  <rect x="300" y="604" width="920" height="120" rx="4" class="box"/>
+  <path d="M330 646 H1190 M330 686 H1190" class="paper"/>
+  <rect x="340" y="628" width="380" height="12" rx="6" class="ink"/>
+  <rect x="340" y="668" width="250" height="12" rx="6" class="ink"/>
+  <text x="760" y="744" class="t s m" text-anchor="middle">Page 2</text>
+
+  <!-- transcription section -->
+  <line x1="300" y1="768" x2="1220" y2="768" stroke="#d1d5db"/>
+  <text x="300" y="806" class="t h2">AI Handwriting Transcription</text>
+  <rect x="300" y="822" width="920" height="40" rx="6" class="note"/>
+  <text x="316" y="847" class="t b">Only transcribe documents approved for processing by the external AI provider.</text>
+  <rect x="300" y="878" width="200" height="38" rx="6" class="btn"/>
+  <text x="400" y="902" class="t b btnt">Transcribe Document</text>
+
+  <!-- results (conditional) -->
+  <text x="300" y="930" class="t xs m">After a successful transcription</text>
+  <rect x="290" y="938" width="940" height="372" rx="8" class="cond"/>
+  <text x="310" y="966" class="t b bold">Verbatim transcription</text>
+  <text x="310" y="988" class="t s m">Original student writing</text>
+  <rect x="310" y="996" width="900" height="64" rx="6" class="in"/>
+  <rect x="324" y="1012" width="460" height="10" rx="5" class="bar" style="fill:#d1d5db"/>
+  <text x="310" y="1088" class="t b bold">Adult-readable interpretation</text>
+  <text x="310" y="1110" class="t s m">Interpretation</text>
+  <rect x="310" y="1118" width="900" height="64" rx="6" class="in"/>
+  <rect x="324" y="1134" width="520" height="10" rx="5" class="bar" style="fill:#d1d5db"/>
+  <rect x="310" y="1198" width="900" height="34" rx="6" class="note" style="stroke-dasharray:4 3"/>
+  <text x="324" y="1220" class="t s">AI recommends human review.</text>
+  <text x="310" y="1256" class="t s">Uncertain text:</text>
+  <rect x="310" y="1266" width="900" height="34" rx="6" class="in" style="stroke-dasharray:4 3"/>
+  <text x="324" y="1288" class="t xs m">[ … uncertain spans (JSON) … ]</text>
+
+  <!-- markers -->
+  <g><circle cx="1238" cy="204" r="12" class="mk"/><text x="1238" y="208" class="t mkt">1</text></g>
+  <g><circle cx="1238" cy="280" r="12" class="mk"/><text x="1238" y="284" class="t mkt">2</text></g>
+  <g><circle cx="1238" cy="468" r="12" class="mk"/><text x="1238" y="472" class="t mkt">3</text></g>
+  <g><circle cx="1238" cy="897" r="12" class="mk"/><text x="1238" y="901" class="t mkt">4</text></g>
+  <g><circle cx="1238" cy="1060" r="12" class="mk"/><text x="1238" y="1064" class="t mkt">5</text></g>
+  <g><circle cx="1238" cy="1249" r="12" class="mk"/><text x="1238" y="1253" class="t mkt">6</text></g>
+
+  <!-- notes -->
+  <text x="24" y="1376" class="t h3">Notes</text>
+  <g>
+    <circle cx="36" cy="1406" r="10" class="mk"/><text x="36" y="1410" class="t mkt" style="font-size:11px">1</text>
+    <text x="56" y="1411" class="t s">Lists every processed document from the backend. This page always</text>
+    <text x="56" y="1429" class="t s">needs the backend; without one it shows “Cannot connect to backend”.</text>
+
+    <circle cx="36" cy="1468" r="10" class="mk"/><text x="36" y="1472" class="t mkt" style="font-size:11px">2</text>
+    <text x="56" y="1473" class="t s">Documents are labelled by number, writing task, and page count;</text>
+    <text x="56" y="1491" class="t s">the page count and metadata-matching status are shown below.</text>
+
+    <circle cx="36" cy="1530" r="10" class="mk"/><text x="36" y="1534" class="t mkt" style="font-size:11px">3</text>
+    <text x="56" y="1535" class="t s">All page images are shown full width; a page that can’t be loaded</text>
+    <text x="56" y="1553" class="t s">shows “Failed to load page N”.</text>
+
+    <circle cx="656" cy="1406" r="10" class="mk"/><text x="656" y="1410" class="t mkt" style="font-size:11px">4</text>
+    <text x="676" y="1411" class="t s">Sends the pages to the OCR service through the backend (mock mode in</text>
+    <text x="676" y="1429" class="t s">Docker Compose). Shows “Transcribing handwriting...” while it runs and</text>
+    <text x="676" y="1447" class="t s">“Transcription failed: …” if the request fails.</text>
+
+    <circle cx="656" cy="1484" r="10" class="mk"/><text x="656" y="1488" class="t mkt" style="font-size:11px">5</text>
+    <text x="676" y="1489" class="t s">The backend stores the result as the AI output shown on the Class</text>
+    <text x="676" y="1507" class="t s">Dashboard and in Writing Review. Text boxes on this page aren’t saved.</text>
+
+    <circle cx="656" cy="1542" r="10" class="mk"/><text x="656" y="1546" class="t mkt" style="font-size:11px">6</text>
+    <text x="676" y="1547" class="t s">Shown only when applicable: the AI’s human-review recommendation</text>
+    <text x="676" y="1565" class="t s">and the parts of the text it marked as uncertain.</text>
+  </g>
+</svg>

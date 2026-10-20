@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1370" viewBox="0 0 1280 1370" role="img" aria-labelledby="title desc">
+  <title id="title">EduTranscribe – Writing Review wireframe</title>
+  <desc id="desc">Low-fidelity wireframe of the Writing Review page as implemented in src/frontend/pages/writing_review.py: navigation bar, handwriting pages, editable AI output with teacher notes, save actions, original AI output, and the unsaved-changes dialog.</desc>
+  <style>
+    .t{font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;fill:#111827}
+    .h1{font-size:28px;font-weight:700}
+    .h2{font-size:20px;font-weight:700}
+    .h3{font-size:16px;font-weight:700}
+    .b{font-size:14px}
+    .s{font-size:13px}
+    .xs{font-size:12px}
+    .bold{font-weight:600}
+    .m{fill:#6b7280}
+    .frame{fill:#fff;stroke:#d1d5db;stroke-width:1.5}
+    .side{fill:#f3f4f6}
+    .box{fill:#fff;stroke:#d1d5db}
+    .in{fill:#f3f4f6;stroke:#d1d5db}
+    .note{fill:#f9fafb;stroke:#d1d5db}
+    .bar{fill:#e5e7eb}
+    .line{stroke:#e5e7eb}
+    .paper{stroke:#e5e7eb;stroke-width:1.5}
+    .ink{fill:#d1d5db}
+    .active{fill:#e5e7eb}
+    .cond{fill:none;stroke:#9ca3af;stroke-dasharray:6 4}
+    .btn{fill:#374151}
+    .btnt{fill:#fff;font-weight:600;text-anchor:middle}
+    .obtn{fill:#fff;stroke:#9ca3af}
+    .mid{text-anchor:middle}
+    .mk{fill:#2563eb}
+    .mkt{fill:#fff;font-size:12px;font-weight:700;text-anchor:middle}
+  </style>
+
+  <rect width="1280" height="1370" fill="#fff"/>
+
+  <!-- heading -->
+  <text x="24" y="38" class="t h3" style="font-size:22px">EduTranscribe · Writing Review</text>
+  <text x="24" y="62" class="t s m">Milestone 2 wireframe of the implemented page (src/frontend/pages/writing_review.py on main)</text>
+
+  <!-- app frame + sidebar -->
+  <rect x="24" y="80" width="1232" height="830" rx="10" class="frame"/>
+  <path d="M34 81 H264 V909 H34 Q25 909 25 900 V90 Q25 81 34 81 Z" class="side"/>
+  <rect x="48" y="109" width="14" height="14" rx="3" class="bar" style="fill:#d1d5db"/>
+  <text x="72" y="121" class="t b">Class Dashboard</text>
+  <rect x="36" y="136" width="216" height="32" rx="6" class="active"/>
+  <rect x="48" y="145" width="14" height="14" rx="3" class="bar" style="fill:#9ca3af"/>
+  <text x="72" y="157" class="t b bold">Writing Review</text>
+  <rect x="48" y="181" width="14" height="14" rx="3" class="bar" style="fill:#d1d5db"/>
+  <text x="72" y="193" class="t b">Processed Documents</text>
+  <line x1="40" y1="220" x2="248" y2="220" class="line"/>
+  <rect x="40" y="236" width="208" height="78" rx="6" class="box"/>
+  <text x="52" y="258" class="t xs">Mock mode: showing SYNTHETIC</text>
+  <text x="52" y="277" class="t xs">data. Reviews are not saved</text>
+  <text x="52" y="296" class="t xs">after the app restarts.</text>
+
+  <!-- top navigation bar -->
+  <rect x="300" y="102" width="190" height="38" rx="6" class="obtn"/>
+  <text x="395" y="126" class="t b mid">← Back to Dashboard</text>
+  <rect x="614" y="102" width="188" height="38" rx="6" class="obtn"/>
+  <text x="708" y="126" class="t b mid">← Previous</text>
+  <text x="822" y="126" class="t s m">Sample 3 of 9</text>
+  <rect x="1022" y="102" width="198" height="38" rx="6" class="obtn"/>
+  <text x="1121" y="126" class="t b mid">Next →</text>
+
+  <!-- title -->
+  <text x="300" y="190" class="t h1">Student ###### · WIAT</text>
+  <text x="300" y="216" class="t s m">AI status: Completed · Review status: Not reviewed</text>
+  <rect x="300" y="230" width="920" height="38" rx="6" class="note" style="stroke-dasharray:6 4;stroke:#9ca3af"/>
+  <text x="316" y="254" class="t s">Review saved for Student ###### · WIAT. Status: Edited</text>
+
+  <!-- left column: handwriting -->
+  <text x="300" y="310" class="t h2">Handwriting</text>
+  <text x="300" y="342" class="t b bold">Page 1</text>
+  <line x1="300" y1="350" x2="350" y2="350" stroke="#374151" stroke-width="2"/>
+  <text x="372" y="342" class="t b m">Page 2</text>
+  <line x1="300" y1="351" x2="748" y2="351" class="line"/>
+  <rect x="300" y="362" width="448" height="520" rx="4" class="box"/>
+  <path d="M320 420 H728 M320 480 H728 M320 540 H728 M320 600 H728 M320 660 H728 M320 720 H728 M320 780 H728 M320 840 H728" class="paper"/>
+  <rect x="330" y="400" width="300" height="12" rx="6" class="ink"/>
+  <rect x="330" y="460" width="360" height="12" rx="6" class="ink"/>
+  <rect x="330" y="520" width="220" height="12" rx="6" class="ink"/>
+
+  <!-- right column: AI output + review -->
+  <text x="772" y="310" class="t h2">AI Output</text>
+  <text x="772" y="340" class="t s">Transcription (what the student wrote)</text>
+  <rect x="772" y="348" width="448" height="104" rx="6" class="in"/>
+  <rect x="786" y="364" width="330" height="10" rx="5" class="bar" style="fill:#d1d5db"/>
+  <rect x="786" y="382" width="250" height="10" rx="5" class="bar" style="fill:#d1d5db"/>
+  <text x="772" y="478" class="t s">Interpretation (adult-readable meaning)</text>
+  <rect x="772" y="486" width="448" height="104" rx="6" class="in"/>
+  <rect x="786" y="502" width="360" height="10" rx="5" class="bar" style="fill:#d1d5db"/>
+  <rect x="786" y="520" width="280" height="10" rx="5" class="bar" style="fill:#d1d5db"/>
+  <text x="772" y="616" class="t s">Teacher notes (optional)</text>
+  <rect x="772" y="624" width="448" height="64" rx="6" class="in"/>
+  <rect x="772" y="704" width="16" height="16" rx="3" class="box"/>
+  <text x="798" y="717" class="t s">Flag for follow-up</text>
+  <text x="772" y="748" class="t s m">✎ You have unsaved changes.</text>
+  <rect x="764" y="732" width="200" height="24" rx="4" class="cond"/>
+  <rect x="772" y="764" width="216" height="38" rx="6" class="btn"/>
+  <text x="880" y="788" class="t b btnt">Save review</text>
+  <rect x="1004" y="764" width="216" height="38" rx="6" class="obtn"/>
+  <text x="1112" y="788" class="t b mid">Save and Next →</text>
+  <rect x="772" y="826" width="448" height="40" rx="6" class="box"/>
+  <text x="788" y="851" class="t b">›  Original AI Output (Before Teacher Edits)</text>
+
+  <!-- markers -->
+  <g><circle cx="250" cy="152" r="12" class="mk"/><text x="250" y="156" class="t mkt">1</text></g>
+  <g><circle cx="508" cy="121" r="12" class="mk"/><text x="508" y="125" class="t mkt">2</text></g>
+  <g><circle cx="940" cy="121" r="12" class="mk"/><text x="940" y="125" class="t mkt">3</text></g>
+  <g><circle cx="736" cy="304" r="12" class="mk"/><text x="736" y="308" class="t mkt">4</text></g>
+  <g><circle cx="1238" cy="400" r="12" class="mk"/><text x="1238" y="404" class="t mkt">5</text></g>
+  <g><circle cx="1238" cy="783" r="12" class="mk"/><text x="1238" y="787" class="t mkt">6</text></g>
+  <g><circle cx="1238" cy="846" r="12" class="mk"/><text x="1238" y="850" class="t mkt">7</text></g>
+
+  <!-- unsaved-changes dialog -->
+  <text x="24" y="950" class="t xs m">Shown when leaving a sample with unsaved edits (can’t be dismissed)</text>
+  <rect x="24" y="962" width="400" height="244" rx="10" class="box" style="stroke:#9ca3af"/>
+  <text x="44" y="998" class="t h3">Unsaved changes</text>
+  <text x="44" y="1026" class="t s">You have unsaved edits for this writing sample.</text>
+  <text x="44" y="1044" class="t s">What would you like to do?</text>
+  <rect x="44" y="1060" width="360" height="36" rx="6" class="btn"/>
+  <text x="224" y="1083" class="t b btnt">Save and continue</text>
+  <rect x="44" y="1104" width="360" height="36" rx="6" class="obtn"/>
+  <text x="224" y="1127" class="t b mid">Discard changes and continue</text>
+  <rect x="44" y="1148" width="360" height="36" rx="6" class="obtn"/>
+  <text x="224" y="1171" class="t b mid">Stay on this page</text>
+  <g><circle cx="424" cy="962" r="12" class="mk"/><text x="424" y="966" class="t mkt">8</text></g>
+
+  <!-- notes -->
+  <text x="470" y="950" class="t h3">Notes</text>
+  <g>
+    <circle cx="482" cy="980" r="10" class="mk"/><text x="482" y="984" class="t mkt" style="font-size:11px">1</text>
+    <text x="502" y="985" class="t s">Normally opened by selecting a dashboard row. Opened from the sidebar with no sample</text>
+    <text x="502" y="1003" class="t s">selected, it asks the teacher to choose one on the Class Dashboard.</text>
+
+    <circle cx="482" cy="1034" r="10" class="mk"/><text x="482" y="1038" class="t mkt" style="font-size:11px">2</text>
+    <text x="502" y="1039" class="t s">Back, Previous and Next move between samples. With unsaved edits they open dialog 8 first.</text>
+
+    <circle cx="482" cy="1070" r="10" class="mk"/><text x="482" y="1074" class="t mkt" style="font-size:11px">3</text>
+    <text x="502" y="1075" class="t s">Position in the list opened from the dashboard; Previous / Next are disabled at either end.</text>
+
+    <circle cx="482" cy="1106" r="10" class="mk"/><text x="482" y="1110" class="t mkt" style="font-size:11px">4</text>
+    <text x="502" y="1111" class="t s">Handwriting page images, one tab per page for multi-page samples.</text>
+
+    <circle cx="482" cy="1142" r="10" class="mk"/><text x="482" y="1146" class="t mkt" style="font-size:11px">5</text>
+    <text x="502" y="1147" class="t s">Fields start with the last saved review, or the AI output if none. Shown only when AI status</text>
+    <text x="502" y="1165" class="t s">is Completed; otherwise a message replaces the form (navigation still works).</text>
+
+    <circle cx="482" cy="1196" r="10" class="mk"/><text x="482" y="1200" class="t mkt" style="font-size:11px">6</text>
+    <text x="502" y="1201" class="t s">Save review sets the status: Flagged if ticked, otherwise Edited if changed, or Approved.</text>
+    <text x="502" y="1219" class="t s">Save and Next saves, then opens the next sample; on the last one it is disabled with a note.</text>
+
+    <circle cx="482" cy="1250" r="10" class="mk"/><text x="482" y="1254" class="t mkt" style="font-size:11px">7</text>
+    <text x="502" y="1255" class="t s">The original AI output stays available for comparison; teacher edits are stored separately.</text>
+
+    <circle cx="482" cy="1286" r="10" class="mk"/><text x="482" y="1290" class="t mkt" style="font-size:11px">8</text>
+    <text x="502" y="1291" class="t s">Save and continue, Discard changes and continue, or Stay on this page.</text>
+  </g>
+  <text x="24" y="1346" class="t xs m">Dashed outlines: shown only in some states (after saving, or while there are unsaved edits).</text>
+</svg>
