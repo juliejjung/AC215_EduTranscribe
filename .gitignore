@@ -17,7 +17,16 @@ __pycache__/
 !.env.example
 
 # Private student and research data
-/data/
+/data/*
+!/data/raw.dvc
+!/data/metadata/
+/data/metadata/*
+!/data/metadata/combined_data.xlsx.dvc
 src/backend/data/
 src/ocr-agent/samples/
 src/ocr-agent/outputs/
+
+# DVC files
+.env
+.dvc/cache/
+.dvc/config.local
