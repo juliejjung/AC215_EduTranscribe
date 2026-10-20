@@ -153,6 +153,20 @@ flowchart TD
 5. Return to Writing Review, edit the transcription or interpretation, and save the teacher review.
 6. Reopen the submission to verify that the teacher's corrections are retained separately from the AI output.
 
+## Application Mock-up
+
+Low-fidelity wireframes of the three implemented Streamlit pages and the teacher
+review workflow are in [docs/mockups/](docs/mockups/README.md).
+
+| Page | Purpose |
+| --- | --- |
+| [Class Dashboard](docs/mockups/wireframes/class-dashboard.svg) | Browse, search, and filter writing samples; open one for review |
+| [Processed Documents](docs/mockups/wireframes/processed-documents.svg) | Inspect processed page images and start AI transcription |
+| [Writing Review](docs/mockups/wireframes/writing-review.svg) | Compare handwriting with AI output, correct it, and save the review |
+
+The same folder includes screenshots of the Class Dashboard and Writing Review, taken
+with synthetic mock data only.
+
 ## Current Limitations and Next Steps
 
 - **Real OCR evaluation:** Run approved real-model experiments and quantify transcription performance using Character Error Rate (CER) and Word Error Rate (WER).
