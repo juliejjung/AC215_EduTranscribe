@@ -34,19 +34,32 @@ def get_connection():
     return connection
 
 
-@lru_cache(maxsize=1)
-def get_cached_postgres_engine(database_url: str):
+
+@lru_cache(maxsize=2)
+def get_cached_postgres_engine(database_key: str):
     """Reuse one PostgreSQL engine within this process."""
-    return create_database_engine(database_url)
+
+    if database_key.startswith("cloudsql:"):
+        return create_database_engine()
+
+    return create_database_engine(database_key)
+
 
 
 def get_sqlalchemy_engine():
     """Return the configured SQLite or PostgreSQL engine."""
-
+   
     database_url = os.getenv("DATABASE_URL")
+    socket_path = os.getenv("INSTANCE_UNIX_SOCKET")
 
     if database_url:
         return get_cached_postgres_engine(database_url)
+
+    if socket_path:
+        return get_cached_postgres_engine(
+            f"cloudsql:{socket_path}"
+    )
+
 
     # Keep SQLite engines separate for local test isolation.
     sqlite_url = URL.create(
