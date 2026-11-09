@@ -5,6 +5,11 @@ import os
 import sqlite3
 import uuid
 from pathlib import Path
+from sqlalchemy import text
+from sqlalchemy.engine import URL
+
+from app.db_engine import create_database_engine
+from app.models import metadata
 
 DB_PATH = Path(
     os.getenv("DATABASE_PATH", "./data/assessment.db")
@@ -27,97 +32,37 @@ def get_connection():
     connection.row_factory = sqlite3.Row
     return connection
 
+def get_sqlalchemy_engine():
+    """Create an engine for the configured database."""
+
+    database_url = os.getenv("DATABASE_URL")
+
+    if database_url:
+        return create_database_engine(database_url)
+
+    # Use the existing DB_PATH so local tests that override
+    # this path continue to use their own test databases.
+    sqlite_url = URL.create(
+        "sqlite",
+        database=str(DB_PATH.resolve()),
+    )
+
+    return create_database_engine(sqlite_url)
+
+
 
 
 def initialize_database():
-    """Create application tables if they do not exist."""
+    """Initialize database tables using SQLAlchemy metadata."""
 
-    with get_connection() as conn:
+    engine = get_sqlalchemy_engine()
 
-        # Existing MS2 table: stores current AI prediction
-        # and current teacher review.
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS submissions (
-                record_id TEXT PRIMARY KEY,
-                ai_status TEXT NOT NULL DEFAULT 'pending',
-                ai_transcription TEXT,
-                ai_interpretation TEXT,
-                ai_needs_review INTEGER NOT NULL DEFAULT 0,
-                is_mock INTEGER NOT NULL DEFAULT 0,
-                model_version TEXT,
-                review_status TEXT NOT NULL DEFAULT 'not_reviewed',
-                teacher_transcription TEXT,
-                teacher_interpretation TEXT,
-                teacher_notes TEXT,
-                reviewed_at TEXT,
-                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+    try:
+        metadata.create_all(engine, checkfirst=True)
+    finally:
+        engine.dispose()
 
-        # New MS3 table: stores every OCR execution separately.
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS ocr_runs (
-                run_id TEXT PRIMARY KEY,
-                record_id TEXT NOT NULL,
-                model_version TEXT,
-                wandb_run_id TEXT,
 
-                status TEXT NOT NULL DEFAULT 'pending'
-                    CHECK (status IN (
-                        'pending',
-                        'processing',
-                        'completed',
-                        'failed'
-                    )),
-
-                verbatim TEXT,
-                adult_readable TEXT,
-                needs_review INTEGER NOT NULL DEFAULT 0,
-                is_mock INTEGER NOT NULL DEFAULT 0,
-
-                started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                completed_at TEXT,
-                error_message TEXT
-            )
-        """)
-
-        # Index for retrieving all OCR runs for one submission.
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_ocr_runs_record_id
-            ON ocr_runs(record_id, started_at)
-        """)
-
-	
-        # MS3: Store teacher reviews for individual OCR runs.
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS teacher_reviews (
-                review_id TEXT PRIMARY KEY,
-                run_id TEXT NOT NULL,
-                record_id TEXT NOT NULL,
-
-                teacher_transcription TEXT NOT NULL,
-                teacher_interpretation TEXT NOT NULL,
-                teacher_notes TEXT,
-
-                review_status TEXT NOT NULL
-                    CHECK (review_status IN (
-                        'approved',
-                        'edited',
-                        'flagged'
-                    )),
-
-                reviewed_at TEXT NOT NULL
-                    DEFAULT CURRENT_TIMESTAMP,
-
-                FOREIGN KEY (run_id)
-                    REFERENCES ocr_runs(run_id)
-            )
-        """)
-
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_teacher_reviews_run
-            ON teacher_reviews(run_id, reviewed_at)
-        """)
 
 
 
@@ -125,13 +70,25 @@ def initialize_database():
 def get_saved_submission(record_id: str):
     """Retrieve stored AI/review state, if present."""
 
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT * FROM submissions WHERE record_id = ?",
-            (record_id,),
-        ).fetchone()
+    engine = get_sqlalchemy_engine()
 
-    return dict(row) if row else None
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("""
+                    SELECT *
+                    FROM submissions
+                    WHERE record_id = :record_id
+                """),
+                {"record_id": record_id},
+            ).mappings().first()
+
+            return dict(row) if row else None
+
+    finally:
+        engine.dispose()
+
+
 
 
 def save_ocr_result(
@@ -144,42 +101,57 @@ def save_ocr_result(
 ):
     """Save a model prediction, preserving existing teacher reviews."""
 
-    with get_connection() as conn:
-        conn.execute(
-            """
-            INSERT INTO submissions (
-                record_id,
-                ai_status,
-                ai_transcription,
-                ai_interpretation,
-                ai_needs_review,
-                is_mock,
-                model_version
-            )
-            VALUES (?, 'completed', ?, ?, ?, ?, ?)
+    engine = get_sqlalchemy_engine()
 
-            ON CONFLICT(record_id) DO UPDATE SET
-                ai_status = 'completed',
-                ai_transcription = excluded.ai_transcription,
-                ai_interpretation = excluded.ai_interpretation,
-                ai_needs_review = excluded.ai_needs_review,
-                is_mock = excluded.is_mock,
-                model_version = excluded.model_version,
-                updated_at = CURRENT_TIMESTAMP
-            """,
-            (
-                record_id,
-                verbatim,
-                adult_readable,
-                int(needs_review),
-                int(is_mock),
-                model_version,
-            ),
-        )
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    INSERT INTO submissions (
+                        record_id,
+                        ai_status,
+                        ai_transcription,
+                        ai_interpretation,
+                        ai_needs_review,
+                        is_mock,
+                        model_version
+                    )
+                    VALUES (
+                        :record_id,
+                        'completed',
+                        :verbatim,
+                        :adult_readable,
+                        :needs_review,
+                        :is_mock,
+                        :model_version
+                    )
+
+                    ON CONFLICT(record_id) DO UPDATE SET
+                        ai_status = 'completed',
+                        ai_transcription = excluded.ai_transcription,
+                        ai_interpretation = excluded.ai_interpretation,
+                        ai_needs_review = excluded.ai_needs_review,
+                        is_mock = excluded.is_mock,
+                        model_version = excluded.model_version,
+                        updated_at = CURRENT_TIMESTAMP
+                """),
+                {
+                    "record_id": record_id,
+                    "verbatim": verbatim,
+                    "adult_readable": adult_readable,
+                    "needs_review": int(needs_review),
+                    "is_mock": int(is_mock),
+                    "model_version": model_version,
+                },
+            )
+
+    finally:
+        engine.dispose()
 
 
 
 from datetime import datetime, timezone
+
 
 
 def save_teacher_review(
@@ -191,50 +163,66 @@ def save_teacher_review(
 ):
     """Persist a teacher review without modifying the AI prediction."""
 
-    existing = get_saved_submission(record_id)
+    engine = get_sqlalchemy_engine()
 
-    if existing is None:
-        raise ValueError("No OCR result exists for this submission")
+    try:
+        with engine.begin() as conn:
+            existing = conn.execute(
+                text("""
+                    SELECT *
+                    FROM submissions
+                    WHERE record_id = :record_id
+                """),
+                {"record_id": record_id},
+            ).mappings().first()
 
-    if existing["ai_status"] != "completed":
-        raise ValueError("Submission has not been transcribed")
+            if existing is None:
+                raise ValueError(
+                    "No OCR result exists for this submission"
+                )
 
-    if flagged:
-        status = "flagged"
-    elif (
-        transcription != (existing["ai_transcription"] or "")
-        or interpretation != (existing["ai_interpretation"] or "")
-    ):
-        status = "edited"
-    else:
-        status = "approved"
+            if existing["ai_status"] != "completed":
+                raise ValueError(
+                    "Submission has not been transcribed"
+                )
 
-    reviewed_at = datetime.now(timezone.utc).isoformat()
+            if flagged:
+                status = "flagged"
+            elif (
+                transcription != (existing["ai_transcription"] or "")
+                or interpretation != (existing["ai_interpretation"] or "")
+            ):
+                status = "edited"
+            else:
+                status = "approved"
 
-    with get_connection() as conn:
-        conn.execute(
-            """
-            UPDATE submissions
-            SET review_status = ?,
-                teacher_transcription = ?,
-                teacher_interpretation = ?,
-                teacher_notes = ?,
-                reviewed_at = ?,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE record_id = ?
-            """,
-            (
-                status,
-                transcription,
-                interpretation,
-                notes,
-                reviewed_at,
-                record_id,
-            ),
-        )
+            reviewed_at = datetime.now(timezone.utc).isoformat()
 
-    return get_saved_submission(record_id)
+            conn.execute(
+                text("""
+                    UPDATE submissions
+                    SET review_status = :status,
+                        teacher_transcription = :transcription,
+                        teacher_interpretation = :interpretation,
+                        teacher_notes = :notes,
+                        reviewed_at = :reviewed_at,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE record_id = :record_id
+                """),
+                {
+                    "status": status,
+                    "transcription": transcription,
+                    "interpretation": interpretation,
+                    "notes": notes,
+                    "reviewed_at": reviewed_at,
+                    "record_id": record_id,
+                },
+            )
 
+        return get_saved_submission(record_id)
+
+    finally:
+        engine.dispose()
 
 def create_ocr_run(
     record_id: str,
@@ -245,30 +233,44 @@ def create_ocr_run(
     """Create a new OCR run without overwriting previous runs."""
 
     run_id = str(uuid.uuid4())
+    engine = get_sqlalchemy_engine()
 
-    with get_connection() as conn:
-        conn.execute(
-            """
-            INSERT INTO ocr_runs (
-                run_id,
-                record_id,
-                model_version,
-                wandb_run_id,
-                status,
-                is_mock
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    INSERT INTO ocr_runs (
+                        run_id,
+                        record_id,
+                        model_version,
+                        wandb_run_id,
+                        status,
+                        is_mock
+                    )
+                    VALUES (
+                        :run_id,
+                        :record_id,
+                        :model_version,
+                        :wandb_run_id,
+                        'pending',
+                        :is_mock
+                    )
+                """),
+                {
+                    "run_id": run_id,
+                    "record_id": record_id,
+                    "model_version": model_version,
+                    "wandb_run_id": wandb_run_id,
+                    "is_mock": int(is_mock),
+                },
             )
-            VALUES (?, ?, ?, ?, 'pending', ?)
-            """,
-            (
-                run_id,
-                record_id,
-                model_version,
-                wandb_run_id,
-                int(is_mock),
-            ),
-        )
 
-    return run_id
+        return run_id
+
+    finally:
+        engine.dispose()
+
+
 
 
 
@@ -283,35 +285,41 @@ def complete_ocr_run(
 ):
     """Store a completed OCR result with its actual model metadata."""
 
-    with get_connection() as conn:
-        cursor = conn.execute(
-            """
-            UPDATE ocr_runs
-            SET status = 'completed',
-                verbatim = ?,
-                adult_readable = ?,
-                needs_review = ?,
-                is_mock = ?,
-                model_version = ?,
-                completed_at = CURRENT_TIMESTAMP,
-                error_message = NULL
-            WHERE run_id = ?
-              AND status IN ('pending', 'processing')
-            """,
-            (
-                verbatim,
-                adult_readable,
-                int(needs_review),
-                int(is_mock),
-                model_version,
-                run_id,
-            ),
-        )
+    engine = get_sqlalchemy_engine()
 
-        if cursor.rowcount != 1:
-            raise ValueError(
-                "Run not found or already finished"
+    try:
+        with engine.begin() as conn:
+            result = conn.execute(
+                text("""
+                    UPDATE ocr_runs
+                    SET status = 'completed',
+                        verbatim = :verbatim,
+                        adult_readable = :adult_readable,
+                        needs_review = :needs_review,
+                        is_mock = :is_mock,
+                        model_version = :model_version,
+                        completed_at = CURRENT_TIMESTAMP,
+                        error_message = NULL
+                    WHERE run_id = :run_id
+                      AND status IN ('pending', 'processing')
+                """),
+                {
+                    "verbatim": verbatim,
+                    "adult_readable": adult_readable,
+                    "needs_review": int(needs_review),
+                    "is_mock": int(is_mock),
+                    "model_version": model_version,
+                    "run_id": run_id,
+                },
             )
+
+            if result.rowcount != 1:
+                raise ValueError(
+                    "Run not found or already finished"
+                )
+
+    finally:
+        engine.dispose()
 
 
 
@@ -319,40 +327,68 @@ def complete_ocr_run(
 def fail_ocr_run(run_id: str, error_message: str):
     """Mark an unfinished OCR run as failed."""
 
-    with get_connection() as conn:
-        cursor = conn.execute(
-            """
-            UPDATE ocr_runs
-            SET status = 'failed',
-                error_message = ?,
-                completed_at = CURRENT_TIMESTAMP
-            WHERE run_id = ?
-              AND status IN ('pending', 'processing')
-            """,
-            (error_message, run_id),
-        )
+    engine = get_sqlalchemy_engine()
 
-        if cursor.rowcount != 1:
-            raise ValueError(
-                "Run not found or already finished"
+    try:
+        with engine.begin() as conn:
+            result = conn.execute(
+                text("""
+                    UPDATE ocr_runs
+                    SET status = 'failed',
+                        error_message = :error_message,
+                        completed_at = CURRENT_TIMESTAMP
+                    WHERE run_id = :run_id
+                      AND status IN ('pending', 'processing')
+                """),
+                {
+                    "error_message": error_message,
+                    "run_id": run_id,
+                },
             )
+
+            if result.rowcount != 1:
+                raise ValueError(
+                    "Run not found or already finished"
+                )
+
+    finally:
+        engine.dispose()
+
+
 
 
 def get_ocr_history(record_id: str):
     """Retrieve OCR runs for a submission, newest first."""
 
-    with get_connection() as conn:
-        rows = conn.execute(
-            """
+    engine = get_sqlalchemy_engine()
+
+    try:
+        # SQLite supports rowid, but PostgreSQL does not.
+        tie_breaker = (
+            "rowid DESC"
+            if engine.dialect.name == "sqlite"
+            else "run_id DESC"
+        )
+
+        query = text(f"""
             SELECT *
             FROM ocr_runs
-            WHERE record_id = ?
-            ORDER BY started_at DESC, rowid DESC
-            """,
-            (record_id,),
-        ).fetchall()
+            WHERE record_id = :record_id
+            ORDER BY started_at DESC, {tie_breaker}
+        """)
 
-    return [dict(row) for row in rows]
+        with engine.connect() as conn:
+            rows = conn.execute(
+                query,
+                {"record_id": record_id},
+            ).mappings().all()
+
+            return [dict(row) for row in rows]
+
+    finally:
+        engine.dispose()
+
+
 
 
 def finalize_ocr_run(
@@ -369,76 +405,92 @@ def finalize_ocr_run(
     update the latest submission prediction.
     """
 
-    with get_connection() as conn:
+    engine = get_sqlalchemy_engine()
 
-        # Complete exactly the intended unfinished run.
-        cursor = conn.execute(
-            """
-            UPDATE ocr_runs
-            SET status = 'completed',
-                verbatim = ?,
-                adult_readable = ?,
-                needs_review = ?,
-                is_mock = ?,
-                model_version = ?,
-                completed_at = CURRENT_TIMESTAMP,
-                error_message = NULL
-            WHERE run_id = ?
-              AND record_id = ?
-              AND status IN ('pending', 'processing')
-            """,
-            (
-                verbatim,
-                adult_readable,
-                int(needs_review),
-                int(is_mock),
-                model_version,
-                run_id,
-                record_id,
-            ),
-        )
+    try:
+        # Both updates happen in a single transaction.
+        with engine.begin() as conn:
 
-        if cursor.rowcount != 1:
-            raise ValueError(
-                "Run not found, already finished, "
-                "or belongs to another submission"
+            # 1. Complete the intended unfinished OCR run.
+            result = conn.execute(
+                text("""
+                    UPDATE ocr_runs
+                    SET status = 'completed',
+                        verbatim = :verbatim,
+                        adult_readable = :adult_readable,
+                        needs_review = :needs_review,
+                        is_mock = :is_mock,
+                        model_version = :model_version,
+                        completed_at = CURRENT_TIMESTAMP,
+                        error_message = NULL
+                    WHERE run_id = :run_id
+                      AND record_id = :record_id
+                      AND status IN ('pending', 'processing')
+                """),
+                {
+                    "run_id": run_id,
+                    "record_id": record_id,
+                    "verbatim": verbatim,
+                    "adult_readable": adult_readable,
+                    "needs_review": int(needs_review),
+                    "is_mock": int(is_mock),
+                    "model_version": model_version,
+                },
             )
 
-        # Update the current prediction used by Streamlit.
-        conn.execute(
-            """
-            INSERT INTO submissions (
-                record_id,
-                ai_status,
-                ai_transcription,
-                ai_interpretation,
-                ai_needs_review,
-                is_mock,
-                model_version
+            if result.rowcount != 1:
+                raise ValueError(
+                    "Run not found, already finished, "
+                    "or belongs to another submission"
+                )
+
+            # 2. Update the current prediction for Streamlit.
+            conn.execute(
+                text("""
+                    INSERT INTO submissions (
+                        record_id,
+                        ai_status,
+                        ai_transcription,
+                        ai_interpretation,
+                        ai_needs_review,
+                        is_mock,
+                        model_version
+                    )
+                    VALUES (
+                        :record_id,
+                        'completed',
+                        :verbatim,
+                        :adult_readable,
+                        :needs_review,
+                        :is_mock,
+                        :model_version
+                    )
+
+                    ON CONFLICT(record_id) DO UPDATE SET
+                        ai_status = 'completed',
+                        ai_transcription = excluded.ai_transcription,
+                        ai_interpretation = excluded.ai_interpretation,
+                        ai_needs_review = excluded.ai_needs_review,
+                        is_mock = excluded.is_mock,
+                        model_version = excluded.model_version,
+                        updated_at = CURRENT_TIMESTAMP
+                """),
+                {
+                    "record_id": record_id,
+                    "verbatim": verbatim,
+                    "adult_readable": adult_readable,
+                    "needs_review": int(needs_review),
+                    "is_mock": int(is_mock),
+                    "model_version": model_version,
+                },
             )
-            VALUES (?, 'completed', ?, ?, ?, ?, ?)
 
-            ON CONFLICT(record_id) DO UPDATE SET
-                ai_status = 'completed',
-                ai_transcription = excluded.ai_transcription,
-                ai_interpretation = excluded.ai_interpretation,
-                ai_needs_review = excluded.ai_needs_review,
-                is_mock = excluded.is_mock,
-                model_version = excluded.model_version,
-                updated_at = CURRENT_TIMESTAMP
-            """,
-            (
-                record_id,
-                verbatim,
-                adult_readable,
-                int(needs_review),
-                int(is_mock),
-                model_version,
-            ),
-        )
+        # engine.begin() commits both operations together.
+        # Any exception rolls back the entire transaction.
 
-    # Exiting the context commits both changes together.
-    # If an exception occurs, SQLite rolls both back.
+    finally:
+        engine.dispose()
+
 
 
 
@@ -453,109 +505,146 @@ def save_run_review(
     """Save a teacher review for a specific completed OCR run."""
 
     review_id = str(uuid.uuid4())
+    engine = get_sqlalchemy_engine()
 
-    with get_connection() as conn:
+    try:
+        with engine.begin() as conn:
 
-        # Retrieve the exact OCR run being reviewed.
-        run = conn.execute(
-            """
-            SELECT *
-            FROM ocr_runs
-            WHERE run_id = ?
-              AND record_id = ?
-            """,
-            (run_id, record_id),
-        ).fetchone()
+            # 1. Retrieve the exact OCR run being reviewed.
+            run = conn.execute(
+                text("""
+                    SELECT *
+                    FROM ocr_runs
+                    WHERE run_id = :run_id
+                      AND record_id = :record_id
+                """),
+                {
+                    "run_id": run_id,
+                    "record_id": record_id,
+                },
+            ).mappings().first()
 
-        if run is None:
-            raise ValueError(
-                "OCR run not found for this submission"
+            if run is None:
+                raise ValueError(
+                    "OCR run not found for this submission"
+                )
+
+            if run["status"] != "completed":
+                raise ValueError(
+                    "Cannot review an unfinished OCR run"
+                )
+
+            # 2. Determine the teacher review status.
+            if flagged:
+                review_status = "flagged"
+
+            elif (
+                transcription != (run["verbatim"] or "")
+                or interpretation != (run["adult_readable"] or "")
+            ):
+                review_status = "edited"
+
+            else:
+                review_status = "approved"
+
+            # 3. Save a NEW review without overwriting
+            # existing reviews.
+            conn.execute(
+                text("""
+                    INSERT INTO teacher_reviews (
+                        review_id,
+                        run_id,
+                        record_id,
+                        teacher_transcription,
+                        teacher_interpretation,
+                        teacher_notes,
+                        review_status
+                    )
+                    VALUES (
+                        :review_id,
+                        :run_id,
+                        :record_id,
+                        :transcription,
+                        :interpretation,
+                        :notes,
+                        :review_status
+                    )
+                """),
+                {
+                    "review_id": review_id,
+                    "run_id": run_id,
+                    "record_id": record_id,
+                    "transcription": transcription,
+                    "interpretation": interpretation,
+                    "notes": notes,
+                    "review_status": review_status,
+                },
             )
 
-        if run["status"] != "completed":
-            raise ValueError(
-                "Cannot review an unfinished OCR run"
-            )
+        return {
+            "review_id": review_id,
+            "run_id": run_id,
+            "record_id": record_id,
+            "review_status": review_status,
+            "teacher_transcription": transcription,
+            "teacher_interpretation": interpretation,
+            "teacher_notes": notes,
+        }
 
-        # Determine the teacher review status.
-        if flagged:
-            review_status = "flagged"
-
-        elif (
-            transcription != (run["verbatim"] or "")
-            or interpretation != (run["adult_readable"] or "")
-        ):
-            review_status = "edited"
-
-        else:
-            review_status = "approved"
-
-        # Save a NEW review rather than overwriting
-        # a previous review.
-        conn.execute(
-            """
-            INSERT INTO teacher_reviews (
-                review_id,
-                run_id,
-                record_id,
-                teacher_transcription,
-                teacher_interpretation,
-                teacher_notes,
-                review_status
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                review_id,
-                run_id,
-                record_id,
-                transcription,
-                interpretation,
-                notes,
-                review_status,
-            ),
-        )
-
-    return {
-        "review_id": review_id,
-        "run_id": run_id,
-        "record_id": record_id,
-        "review_status": review_status,
-        "teacher_transcription": transcription,
-        "teacher_interpretation": interpretation,
-        "teacher_notes": notes,
-    }
+    finally:
+        engine.dispose()
 
 
 def get_ocr_run(run_id: str):
     """Retrieve one OCR run by its unique ID."""
 
-    with get_connection() as conn:
-        row = conn.execute(
-            """
-            SELECT *
-            FROM ocr_runs
-            WHERE run_id = ?
-            """,
-            (run_id,),
-        ).fetchone()
+    engine = get_sqlalchemy_engine()
 
-    return dict(row) if row else None
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("""
+                    SELECT *
+                    FROM ocr_runs
+                    WHERE run_id = :run_id
+                """),
+                {"run_id": run_id},
+            ).mappings().first()
+
+            return dict(row) if row else None
+
+    finally:
+        engine.dispose()
+
+
 
 
 def get_run_reviews(run_id: str):
     """Retrieve all teacher reviews for one OCR run."""
 
-    with get_connection() as conn:
-        rows = conn.execute(
-            """
+    engine = get_sqlalchemy_engine()
+
+    try:
+        tie_breaker = (
+            "rowid ASC"
+            if engine.dialect.name == "sqlite"
+            else "review_id ASC"
+        )
+
+        query = text(f"""
             SELECT *
             FROM teacher_reviews
-            WHERE run_id = ?
-            ORDER BY reviewed_at ASC, rowid ASC
-            """,
-            (run_id,),
-        ).fetchall()
+            WHERE run_id = :run_id
+            ORDER BY reviewed_at ASC, {tie_breaker}
+        """)
 
-    return [dict(row) for row in rows]
+        with engine.connect() as conn:
+            rows = conn.execute(
+                query,
+                {"run_id": run_id},
+            ).mappings().all()
 
+            return [dict(row) for row in rows]
+
+    finally:
+        engine.dispose()

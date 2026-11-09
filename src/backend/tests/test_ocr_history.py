@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app import database
+from sqlalchemy.exc import IntegrityError
 
 main = importlib.import_module("app.main")
 
@@ -277,7 +278,7 @@ def test_finalize_ocr_run_rolls_back_on_failure(tmp_path, monkeypatch):
         """)
 
     # The combined transaction must fail.
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         database.finalize_ocr_run(
             run_id=run_id,
             record_id=record_id,
