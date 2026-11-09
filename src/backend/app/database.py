@@ -48,7 +48,7 @@ def get_cached_postgres_engine(database_key: str):
 
 def get_sqlalchemy_engine():
     """Return the configured SQLite or PostgreSQL engine."""
-   
+
     database_url = os.getenv("DATABASE_URL")
     socket_path = os.getenv("INSTANCE_UNIX_SOCKET")
 
