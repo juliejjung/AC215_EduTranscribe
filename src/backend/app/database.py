@@ -10,6 +10,7 @@ from sqlalchemy.engine import URL
 
 from app.db_engine import create_database_engine
 from app.models import metadata
+from functools import lru_cache
 
 DB_PATH = Path(
     os.getenv("DATABASE_PATH", "./data/assessment.db")
@@ -32,22 +33,29 @@ def get_connection():
     connection.row_factory = sqlite3.Row
     return connection
 
+
+@lru_cache(maxsize=1)
+def get_cached_postgres_engine(database_url: str):
+    """Reuse one PostgreSQL engine within this process."""
+    return create_database_engine(database_url)
+
+
 def get_sqlalchemy_engine():
-    """Create an engine for the configured database."""
+    """Return the configured SQLite or PostgreSQL engine."""
 
     database_url = os.getenv("DATABASE_URL")
 
     if database_url:
-        return create_database_engine(database_url)
+        return get_cached_postgres_engine(database_url)
 
-    # Use the existing DB_PATH so local tests that override
-    # this path continue to use their own test databases.
+    # Keep SQLite engines separate for local test isolation.
     sqlite_url = URL.create(
         "sqlite",
         database=str(DB_PATH.resolve()),
     )
 
     return create_database_engine(sqlite_url)
+
 
 
 
@@ -60,7 +68,8 @@ def initialize_database():
     try:
         metadata.create_all(engine, checkfirst=True)
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -86,7 +95,8 @@ def get_saved_submission(record_id: str):
             return dict(row) if row else None
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -146,7 +156,8 @@ def save_ocr_result(
             )
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -222,7 +233,8 @@ def save_teacher_review(
         return get_saved_submission(record_id)
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 def create_ocr_run(
     record_id: str,
@@ -268,7 +280,8 @@ def create_ocr_run(
         return run_id
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -319,7 +332,8 @@ def complete_ocr_run(
                 )
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -352,7 +366,8 @@ def fail_ocr_run(run_id: str, error_message: str):
                 )
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -386,7 +401,8 @@ def get_ocr_history(record_id: str):
             return [dict(row) for row in rows]
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -489,7 +505,8 @@ def finalize_ocr_run(
         # Any exception rolls back the entire transaction.
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -592,7 +609,8 @@ def save_run_review(
         }
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 def get_ocr_run(run_id: str):
@@ -614,7 +632,8 @@ def get_ocr_run(run_id: str):
             return dict(row) if row else None
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()
 
 
 
@@ -647,4 +666,5 @@ def get_run_reviews(run_id: str):
             return [dict(row) for row in rows]
 
     finally:
-        engine.dispose()
+        if engine.dialect.name == 'sqlite':
+            engine.dispose()

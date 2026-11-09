@@ -24,6 +24,10 @@ def create_database_engine(database_url: str | None = None):
         engine = create_engine(
             database_url,
             pool_pre_ping=True,
+            pool_size=2,
+            max_overflow=1,
+            pool_timeout=30,
+            pool_recycle=1800,
         )
 
     else:
