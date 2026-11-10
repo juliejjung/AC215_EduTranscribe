@@ -1,15 +1,26 @@
+
 from __future__ import annotations
+
+import logging
 import os
+import time
 from typing import Protocol
+
 import requests
 
-# local imports
 from .schemas import Submission, TeacherReview
 
 
-# Interface used by the Streamlit pages
-# Pages only call these methods, so the mock data can be swapped for the
-# real backend without changing any page code.
+# Configure frontend API logging
+logger = logging.getLogger(__name__)
+
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+
 class ReviewClient(Protocol):
     def list_submissions(self) -> list[Submission]: ...
 
@@ -24,20 +35,122 @@ class ReviewClient(Protocol):
     ) -> Submission: ...
 
 
-# Client for the backend API (not available yet for MS2)
-# Proposed endpoints - update once the backend team finalizes the API.
+class APIClientError(Exception):
+    """A safe, user-facing error for backend API failures."""
+
+
 class HttpClient:
     def __init__(self, base_url: str, timeout: float = 10.0) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
-    def _get(self, path: str) -> requests.Response:
-        response = requests.get(
-            f"{self.base_url}{path}",
-            timeout=self.timeout,
+    def _request(
+        self,
+        method: str,
+        path: str,
+        **kwargs,
+    ) -> requests.Response:
+        # Do not log student data, review text, or credentials.
+        # Use a generic endpoint label instead of record IDs.
+        endpoint = (
+            "/submissions/review"
+            if method == "POST"
+            else "/submissions"
         )
-        response.raise_for_status()
-        return response
+
+        start_time = time.perf_counter()
+
+        try:
+            response = requests.request(
+                method,
+                f"{self.base_url}{path}",
+                timeout=self.timeout,
+                **kwargs,
+            )
+
+            response.raise_for_status()
+
+            elapsed = time.perf_counter() - start_time
+
+            logger.info(
+                "API request successful: method=%s endpoint=%s "
+                "status=%s duration=%.3fs",
+                method,
+                endpoint,
+                response.status_code,
+                elapsed,
+            )
+
+            return response
+
+        except requests.exceptions.Timeout as exc:
+            elapsed = time.perf_counter() - start_time
+
+            logger.error(
+                "API timeout: method=%s endpoint=%s duration=%.3fs",
+                method,
+                endpoint,
+                elapsed,
+            )
+
+            raise APIClientError(
+                "The server took too long to respond. Please try again."
+            ) from exc
+
+        except requests.exceptions.ConnectionError as exc:
+            elapsed = time.perf_counter() - start_time
+
+            logger.error(
+                "API connection failed: method=%s endpoint=%s "
+                "duration=%.3fs",
+                method,
+                endpoint,
+                elapsed,
+            )
+
+            raise APIClientError(
+                "Unable to connect to the server. Please try again later."
+            ) from exc
+
+        except requests.exceptions.HTTPError as exc:
+            elapsed = time.perf_counter() - start_time
+            status_code = (
+                exc.response.status_code
+                if exc.response is not None
+                else "unknown"
+            )
+
+            logger.error(
+                "API HTTP error: method=%s endpoint=%s "
+                "status=%s duration=%.3fs",
+                method,
+                endpoint,
+                status_code,
+                elapsed,
+            )
+
+            raise APIClientError(
+                "The server could not complete the request. "
+                "Please try again."
+            ) from exc
+
+        except requests.exceptions.RequestException as exc:
+            elapsed = time.perf_counter() - start_time
+
+            logger.error(
+                "API request failed: method=%s endpoint=%s "
+                "duration=%.3fs",
+                method,
+                endpoint,
+                elapsed,
+            )
+
+            raise APIClientError(
+                "An unexpected connection problem occurred."
+            ) from exc
+
+    def _get(self, path: str) -> requests.Response:
+        return self._request("GET", path)
 
     def list_submissions(self) -> list[Submission]:
         return [
@@ -50,7 +163,6 @@ class HttpClient:
             self._get(f"/submissions/{record_id}").json()
         )
 
-    # page is 1-indexed, matching the data processor PNG file names
     def get_page_image(self, record_id: str, page: int) -> bytes:
         return self._get(
             f"/submissions/{record_id}/pages/{page}"
@@ -61,17 +173,15 @@ class HttpClient:
         record_id: str,
         review: TeacherReview,
     ) -> Submission:
-        response = requests.post(
-            f"{self.base_url}/submissions/{record_id}/review",
+        response = self._request(
+            "POST",
+            f"/submissions/{record_id}/review",
             json=review.model_dump(),
-            timeout=self.timeout,
         )
-        response.raise_for_status()
+
         return Submission.model_validate(response.json())
 
 
-# Choose the client based on the API_BASE_URL environment variable
-# return - HttpClient if API_BASE_URL is set, otherwise MockClient
 def get_client() -> ReviewClient:
     base_url = os.environ.get("API_BASE_URL")
 
