@@ -41,9 +41,54 @@ class APIClientError(Exception):
 
 
 class HttpClient:
-    def __init__(self, base_url: str, timeout: float = 10.0) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        timeout: float = 10.0,
+        auth_mode: str = "none",
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.auth_mode = auth_mode.lower()
+
+        if self.auth_mode not in ("none", "google"):
+            raise ValueError(
+                "API_AUTH_MODE must be 'none' or 'google'."
+            )
+
+    def _auth_headers(self) -> dict[str, str]:
+        """Generate an ID token for a private Cloud Run backend."""
+        if self.auth_mode == "none":
+            return {}
+
+        try:
+            import google.auth.exceptions
+            from google.auth.transport.requests import Request
+            from google.oauth2 import id_token
+
+            token = id_token.fetch_id_token(
+                Request(),
+                self.base_url,
+            )
+
+            return {
+                "Authorization": f"Bearer {token}",
+            }
+
+        except (
+            google.auth.exceptions.GoogleAuthError,
+            requests.exceptions.RequestException,
+            OSError,
+            ValueError,
+        ) as exc:
+            logger.error(
+                "API authentication failed: endpoint=backend"
+            )
+
+            raise APIClientError(
+                "Unable to authenticate with the server. "
+                "Please try again later."
+            ) from exc
 
     def _request(
         self,
@@ -61,11 +106,16 @@ class HttpClient:
 
         start_time = time.perf_counter()
 
+        # Preserve any existing headers while adding authentication.
+        headers = dict(kwargs.pop("headers", {}) or {})
+        headers.update(self._auth_headers())
+
         try:
             response = requests.request(
                 method,
                 f"{self.base_url}{path}",
                 timeout=self.timeout,
+                headers=headers,
                 **kwargs,
             )
 
@@ -225,7 +275,14 @@ def get_client() -> ReviewClient:
     base_url = os.environ.get("API_BASE_URL")
 
     if base_url:
-        return HttpClient(base_url)
+        auth_mode = os.environ.get(
+            "API_AUTH_MODE", "none"
+        )
+
+        return HttpClient(
+            base_url,
+            auth_mode=auth_mode,
+        )
 
     from .mock_client import MockClient
 

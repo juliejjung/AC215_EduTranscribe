@@ -153,3 +153,86 @@ def test_empty_image_response_is_handled(client, caplog):
 
     assert "empty image" in caplog.text
     assert "student123" not in caplog.text
+
+
+# ---------- Google Cloud Run Authentication ----------
+
+
+def test_google_auth_adds_id_token_to_request():
+    client = HttpClient(
+        "https://backend.example.run.app",
+        auth_mode="google",
+    )
+
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+
+    with (
+        patch(
+            "google.oauth2.id_token.fetch_id_token",
+            return_value="test-id-token",
+        ) as mock_token,
+        patch(
+            "core.api_client.requests.request",
+            return_value=response,
+        ) as mock_request,
+    ):
+        client._get("/submissions")
+
+    mock_token.assert_called_once()
+    assert mock_token.call_args.args[1] == (
+        "https://backend.example.run.app"
+    )
+    assert mock_request.call_args.kwargs["headers"][
+        "Authorization"
+    ] == "Bearer test-id-token"
+
+
+def test_no_auth_does_not_add_authorization_header():
+    client = HttpClient(
+        "http://localhost:8000",
+        auth_mode="none",
+    )
+
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+
+    with patch(
+        "core.api_client.requests.request",
+        return_value=response,
+    ) as mock_request:
+        client._get("/submissions")
+
+    assert "Authorization" not in (
+        mock_request.call_args.kwargs["headers"]
+    )
+
+
+def test_google_auth_failure_is_handled():
+    from google.auth.exceptions import DefaultCredentialsError
+
+    client = HttpClient(
+        "https://backend.example.run.app",
+        auth_mode="google",
+    )
+
+    with (
+        patch(
+            "google.oauth2.id_token.fetch_id_token",
+            side_effect=DefaultCredentialsError(
+                "No credentials available"
+            ),
+        ),
+        patch(
+            "core.api_client.requests.request",
+        ) as mock_request,
+    ):
+        with pytest.raises(
+            APIClientError,
+            match="Unable to authenticate",
+        ):
+            client._get("/submissions")
+
+    mock_request.assert_not_called()
