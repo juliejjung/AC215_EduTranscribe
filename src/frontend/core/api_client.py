@@ -7,6 +7,7 @@ import time
 from typing import Protocol
 
 import requests
+from pydantic import ValidationError
 
 from .schemas import Submission, TeacherReview
 
@@ -152,21 +153,59 @@ class HttpClient:
     def _get(self, path: str) -> requests.Response:
         return self._request("GET", path)
 
+    def _parse_submission(
+        self,
+        response: requests.Response,
+    ) -> Submission:
+        try:
+            return Submission.model_validate(response.json())
+
+        except (ValueError, ValidationError, TypeError) as exc:
+            logger.error(
+                "API response validation failed: endpoint=/submissions"
+            )
+            raise APIClientError(
+                "The server returned invalid data. Please try again later."
+            ) from exc
+
     def list_submissions(self) -> list[Submission]:
-        return [
-            Submission.model_validate(item)
-            for item in self._get("/submissions").json()
-        ]
+        try:
+            data = self._get("/submissions").json()
+
+            if not isinstance(data, list):
+                raise ValueError("Expected a list of submissions")
+
+            return [
+                Submission.model_validate(item)
+                for item in data
+            ]
+
+        except (ValueError, ValidationError, TypeError) as exc:
+            logger.error(
+                "API response validation failed: endpoint=/submissions"
+            )
+            raise APIClientError(
+                "The server returned invalid data. Please try again later."
+            ) from exc
 
     def get_submission(self, record_id: str) -> Submission:
-        return Submission.model_validate(
-            self._get(f"/submissions/{record_id}").json()
-        )
+        response = self._get(f"/submissions/{record_id}")
+        return self._parse_submission(response)
 
     def get_page_image(self, record_id: str, page: int) -> bytes:
-        return self._get(
+        response = self._get(
             f"/submissions/{record_id}/pages/{page}"
-        ).content
+        )
+
+        if not response.content:
+            logger.error(
+                "API returned an empty image: endpoint=/submissions/pages"
+            )
+            raise APIClientError(
+                "The handwriting image could not be loaded."
+            )
+
+        return response.content
 
     def submit_review(
         self,
@@ -179,7 +218,7 @@ class HttpClient:
             json=review.model_dump(),
         )
 
-        return Submission.model_validate(response.json())
+        return self._parse_submission(response)
 
 
 def get_client() -> ReviewClient:

@@ -13,6 +13,9 @@ def client():
     return HttpClient("http://localhost:8000", timeout=2.0)
 
 
+# ---------- API Request Logging and Error Handling ----------
+
+
 def test_successful_request_logs_status_and_duration(client, caplog):
     response = Mock(spec=requests.Response)
     response.status_code = 200
@@ -84,4 +87,69 @@ def test_review_text_is_not_logged(client, caplog):
             )
 
     assert sensitive_text not in caplog.text
+    assert "student123" not in caplog.text
+
+
+# ---------- API Response Validation ----------
+
+
+# Test invalid JSON returned by the backend
+def test_invalid_json_is_handled(client, caplog):
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+    response.json.side_effect = ValueError("Invalid JSON")
+
+    with patch("core.api_client.requests.request", return_value=response):
+        with caplog.at_level(logging.ERROR):
+            with pytest.raises(APIClientError, match="invalid data"):
+                client.get_submission("student123")
+
+    assert "API response validation failed" in caplog.text
+    assert "student123" not in caplog.text
+
+
+# Test missing required submission fields
+def test_missing_submission_fields_are_handled(client, caplog):
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+    response.json.return_value = {}
+
+    with patch("core.api_client.requests.request", return_value=response):
+        with caplog.at_level(logging.ERROR):
+            with pytest.raises(APIClientError, match="invalid data"):
+                client.get_submission("student123")
+
+    assert "API response validation failed" in caplog.text
+
+
+# Test an unexpected submissions list format
+def test_submissions_list_wrong_format_is_handled(client, caplog):
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"submissions": []}
+
+    with patch("core.api_client.requests.request", return_value=response):
+        with caplog.at_level(logging.ERROR):
+            with pytest.raises(APIClientError, match="invalid data"):
+                client.list_submissions()
+
+    assert "API response validation failed" in caplog.text
+
+
+# Test an empty handwriting image response
+def test_empty_image_response_is_handled(client, caplog):
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+    response.content = b""
+
+    with patch("core.api_client.requests.request", return_value=response):
+        with caplog.at_level(logging.ERROR):
+            with pytest.raises(APIClientError, match="could not be loaded"):
+                client.get_page_image("student123", 1)
+
+    assert "empty image" in caplog.text
     assert "student123" not in caplog.text
