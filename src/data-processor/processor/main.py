@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 import pandas as pd
+import tempfile
 
 # local imports
 from .manifest import sha256_file
@@ -11,154 +12,181 @@ from .pdf_processing import (
     render_composition,
 )
 from .student_data import attach_student_data
+from .prepare_student_pdfs import prepare_student_pdfs
 
-# Run the PDF preprocessing and student-data matching pipeline
-# input_dir - directory containing composition PDFs
-# output_dir - directory containing PNGs and reports
-# student_data_path - path to student Excel data file
-def run_pipeline(
+# folder names are relative to the directory mounted at /pdf_data
+COHORTS = [
+    {
+        "folder": "G2 cohort_Grade 2",
+        "name": "G2_cohort_Grade_2",
+        "prepare": False,
+    },
+    {
+        "folder": "Kindergarten cohort_Grade 1",
+        "name": "Kindergarten_cohort_Grade_1",
+        "prepare": True,
+        "instrument_folders": {
+            "TEWL": "TEWL",
+            "BEAVER": "Beaver",
+            "WIAT": "WIAT",
+        },
+    },
+    {
+        "folder": "G2 cohort_Grade 3",
+        "name": "G2_cohort_Grade_3",
+        "prepare": True,
+        "instrument_folders": {
+            "TEWL": "TEWL",
+            "BEAVER": "Beaver",
+            "WIAT": "WIAT",
+        },
+    },
+]
+
+# run entire pipeline for all cohorts, saving outputs to single directory
+# input_dir - parent directory containing cohort folders
+# output_dir - directory to save outputs for all cohorts
+# student_data_path - path to Excel file with student data
+def run_all_cohorts(
     input_dir: Path,
     output_dir: Path,
     student_data_path: Path,
 ) -> None:
-    # find all compositions in input directory
-    compositions = find_compositions(input_dir)
-    records = []
+    # resolve paths to absolute paths
+    input_dir = input_dir.resolve()
+    output_dir = output_dir.resolve()
+    student_data_path = student_data_path.resolve()
 
-    # process each composition and render to PNGs
-    for index, composition in enumerate(
-        compositions,
-        start=1,
-    ):
-        record_id = (
-            f"{composition.student_id}_"
-            f"{composition.instrument}"
-        )
+    if not student_data_path.is_file():
+        raise FileNotFoundError(student_data_path)
 
-        print(
-            f"[{index}/{len(compositions)}] "
-            f"Processing {record_id}"
-        )
+    # check folder names before processing anything
+    for cohort in COHORTS:
+        cohort_input = input_dir / cohort["folder"]
 
-        # render composition to PNGs and return paths to rendered pages
-        rendered_pages = render_composition(
-            composition=composition,
-            output_dir=output_dir,
-        )
+        if not cohort_input.is_dir():
+            raise NotADirectoryError(cohort_input)
 
-        # create record for composition with relevant metadata
-        records.append(
-            {
-                "record_id": record_id,
-                "student_id": composition.student_id,
-                "instrument": composition.instrument,
-                "source_files": json.dumps(
-                    [
-                        str(path)
-                        for path in composition.files
-                    ]
-                ),
-                "source_file_hashes": json.dumps(
-                    [
-                        sha256_file(path)
-                        for path in composition.files
-                    ]
-                ),
-                "number_of_source_pdfs": len(
-                    composition.files
-                ),
-                "number_of_rendered_pages": len(
-                    rendered_pages
-                ),
-                "rendered_page_paths": json.dumps(
-                    [
-                        str(
-                            path.relative_to(
-                                output_dir
-                            )
-                        )
-                        for path in rendered_pages
-                    ]
-                ),
-                "preprocessing_version": (
-                    "pdf-render-v1.0"
-                ),
-            }
-        )
+        if cohort["prepare"]:
+            for folder_name in cohort["instrument_folders"].values():
+                instrument_dir = cohort_input / folder_name
 
-    # match each processed composition to student data
-    records = attach_student_data(
-        records=records,
-        student_data_path=student_data_path,
+                if not instrument_dir.is_dir():
+                    raise NotADirectoryError(instrument_dir)
+
+    # each run gets a fresh directory
+    # avoids overwriting previous outputs and satisfies prepare_student_pdfs' empty-folder requirement
+    runs_dir = output_dir / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+
+    run_dir = Path(
+        tempfile.mkdtemp(prefix="preprocessing_", dir=runs_dir)
     )
 
-    # create manifest DataFrame from records and save to CSV
-    manifest = pd.DataFrame(records)
+    manifests = []
 
+    # process each cohort in order, saving outputs to run directory
+    for cohort in COHORTS:
+        cohort_name = cohort["name"]
+        cohort_input = input_dir / cohort["folder"]
+        cohort_output = run_dir / cohort_name
+
+        print(f"\nProcessing cohort: {cohort_name}", flush=True)
+
+        # if cohort requires prep, run prepare_students_pdfs
+        if cohort["prepare"]:
+            prepared_dir = cohort_output / "prepared"
+
+            prepare_student_pdfs(
+                input_dir=cohort_input,
+                output_dir=prepared_dir,
+                instrument_folders=cohort["instrument_folders"],
+                id_box=(0.0, 0.0, 1.0, 0.15),
+                id_digits=6,
+                min_confidence=85,
+            )
+
+            composition_input = prepared_dir / "students"
+        else:
+            composition_input = cohort_input
+
+        # rendering and student-data matching pipeline
+        run_pipeline(
+            input_dir=composition_input,
+            output_dir=cohort_output,
+            student_data_path=student_data_path,
+        )
+
+        manifest_path = (
+            cohort_output / "reports" / "agent_input_manifest.csv"
+        )
+        manifest = pd.read_csv(
+            manifest_path,
+            dtype={"student_id": str},
+        )
+
+        # add cohort information to the combined manifest
+        manifest["cohort"] = cohort_name
+
+        # make record IDs unique across cohorts/grades
+        manifest["record_id"] = (
+            cohort_name + "_" + manifest["record_id"].astype(str)
+        )
+
+        # existing paths are relative to cohort_output
+        # combined manifest needs paths relative to /outputs
+        prefix = cohort_output.relative_to(output_dir)
+
+        manifest["rendered_page_paths"] = manifest[
+            "rendered_page_paths"
+        ].map(
+            lambda value: json.dumps(
+                [
+                    (prefix / Path(path)).as_posix()
+                    for path in json.loads(value)
+                ]
+            )
+        )
+
+        manifests.append(manifest)
+
+    combined = pd.concat(manifests, ignore_index=True)
+
+    # publish a combined manifest only after all cohorts finish
     report_dir = output_dir / "reports"
-    report_dir.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
+    report_dir.mkdir(parents=True, exist_ok=True)
 
-    manifest.to_csv(
-        report_dir / "agent_input_manifest.csv",
-        index=False,
-    )
+    manifest_path = report_dir / "agent_input_manifest.csv"
+    temporary_manifest = report_dir / "agent_input_manifest.csv.tmp"
 
-    # generate quality report with summary stats and save to JSON
+    combined.to_csv(temporary_manifest, index=False)
+    temporary_manifest.replace(manifest_path)
+
+    # publish quality report with summary stats about run
     quality_report = {
-        "number_of_compositions": len(
-            compositions
+        "run_directory": str(run_dir.relative_to(output_dir)),
+        "number_of_compositions": len(combined),
+        "number_of_rendered_pages": int(
+            combined["number_of_rendered_pages"].sum()
         ),
-        "number_of_rendered_pages": (
-            int(
-                manifest[
-                    "number_of_rendered_pages"
-                ].sum()
-            )
-            if not manifest.empty
-            else 0
-        ),
-        "number_of_front_back_pairs": sum(
-            len(composition.files) > 1
-            for composition in compositions
-        ),
-        "student_data_match_counts": (
-            manifest[
-                "student_data_match_status"
-            ]
-            .value_counts()
-            .to_dict()
-            if (
-                not manifest.empty
-                and "student_data_match_status"
-                in manifest.columns
-            )
-            else {}
-        ),
-        "preprocessing_version": (
-            "pdf-render-v1.0"
-        ),
+        "compositions_by_cohort": {
+            str(key): int(value)
+            for key, value in combined["cohort"].value_counts().items()
+        },
+        "preprocessing_version": "multi-cohort-v2.0",
     }
 
-    with (
-        report_dir / "quality_report.json"
-    ).open("w") as file:
-        json.dump(
-            quality_report,
-            file,
-            indent=2,
-        )
+    temporary_report = report_dir / "quality_report.json.tmp"
 
-    print(
-        json.dumps(
-            quality_report,
-            indent=2,
-        )
-    )
+    with temporary_report.open("w", encoding="utf-8") as file:
+        json.dump(quality_report, file, indent=2)
 
-# MAIN FUNCTION
+    temporary_report.replace(report_dir / "quality_report.json")
+
+    print(json.dumps(quality_report, indent=2))
+    print(f"Combined manifest: {manifest_path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
 
@@ -166,16 +194,14 @@ def main() -> None:
         "--input",
         type=Path,
         required=True,
-        help="Directory containing composition PDFs.",
+        help="Parent directory containing the three cohort folders.",
     )
-
     parser.add_argument(
         "--output",
         type=Path,
         required=True,
-        help="Directory for PNGs and reports.",
+        help="Directory for prepared PDFs, images, and reports.",
     )
-
     parser.add_argument(
         "--student-data",
         type=Path,
@@ -185,7 +211,7 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    run_pipeline(
+    run_all_cohorts(
         input_dir=args.input,
         output_dir=args.output,
         student_data_path=args.student_data,

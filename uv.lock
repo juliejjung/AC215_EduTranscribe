@@ -687,6 +687,7 @@ dependencies = [
     { name = "pandas" },
     { name = "pillow" },
     { name = "pymupdf" },
+    { name = "pytesseract" },
 ]
 
 [package.dev-dependencies]
@@ -700,6 +701,7 @@ requires-dist = [
     { name = "pandas" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pymupdf" },
+    { name = "pytesseract", specifier = ">=0.3.13" },
 ]
 
 [package.metadata.requires-dev]
