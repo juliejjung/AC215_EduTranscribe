@@ -1,17 +1,24 @@
-FROM python:3.12-slim
+FROM python:3.13-slim
 
-WORKDIR /app
+COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
 
-# Install OCR engine for printed student IDs
+ENV UV_PYTHON_DOWNLOADS=0
+ENV UV_LINK_MODE=copy
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH=/workspace/src:/workspace/src/data-processor
+
+WORKDIR /workspace
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir uv
+COPY pyproject.toml uv.lock README.md ./
 
-COPY pyproject.toml uv.lock ./
-COPY processor ./processor
+COPY src/data-processor/ src/data-processor/
+COPY src/shared/ src/shared/
+COPY src/ocr-agent/pyproject.toml src/ocr-agent/pyproject.toml
 
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --package data-processor --no-dev
 
-ENTRYPOINT ["uv", "run", "--no-sync", "python", "-m", "processor.main"]
+ENTRYPOINT ["uv", "run", "--no-sync", "--package", "data-processor", "python", "-m", "processor.main"]

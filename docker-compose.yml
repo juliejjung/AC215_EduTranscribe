@@ -40,7 +40,8 @@ services:
     profiles:
       - preprocessing
     build:
-      context: ./src/data-processor
+      context: .
+      dockerfile: src/data-processor/Dockerfile
     env_file:
       - .env
     command:
