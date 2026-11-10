@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 import pymupdf
 
+from shared.image_preprocessing import preprocess_image_file
+
 # Regex pattern to match PDF filenames
 FILENAME_PATTERN = re.compile(
     r"^(?P<student_id>\d+)_"
@@ -161,7 +163,12 @@ def render_composition(
                 )
 
                 # save pixmap to output path
-                pixmap.save(str(output_path))
+                pixmap.save(output_path)
+
+                preprocess_image_file(
+                    input_path=output_path,
+                    output_path=output_path,
+                )
 
                 # append output path to list and increase page number
                 output_paths.append(output_path)

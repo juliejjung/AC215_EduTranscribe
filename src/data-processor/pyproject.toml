@@ -5,6 +5,7 @@ requires-python = ">=3.11"
 dependencies = [
     "openpyxl>=3.1.5",
     "pandas",
+    "pillow>=13.0.0",
     "pymupdf",
 ]
 
