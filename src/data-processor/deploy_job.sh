@@ -33,7 +33,7 @@ TASK_TIMEOUT="${TASK_TIMEOUT:-240m}"
 # Space-separated cohort names for --execute; empty runs every cohort.
 COHORTS="${COHORTS:-}"
 
-JOB_ARGS="--input=/mnt/raw,--output=/mnt/processed,--student-data=/mnt/raw/${METADATA_FILE},--input-uri=gs://${RAW_BUCKET}/,--output-uri=gs://${PROCESSED_BUCKET}/,--prune-runs"
+JOB_ARGS="--input=/mnt/raw,--output=/mnt/processed,--student-data=/mnt/raw/${METADATA_FILE},--input-uri=gs://${RAW_BUCKET}/,--output-uri=gs://${PROCESSED_BUCKET}/,--prune-runs,--workers=${CPU}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 

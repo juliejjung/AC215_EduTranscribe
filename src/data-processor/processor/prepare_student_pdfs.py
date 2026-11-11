@@ -1,15 +1,21 @@
 from __future__ import annotations
 import argparse
 import csv
+import os
 import re
 from collections import defaultdict
+from functools import partial
 from pathlib import Path
 import pymupdf
 import pytesseract
 from PIL import Image
 from pytesseract import Output
 
+from .parallel import default_workers, parallel_map
 from .pdf_processing import parse_filename
+
+# pages per OCR task; small enough to spread one long scan across workers
+OCR_CHUNK_PAGES = 8
 
 # Text printed on every student ID label (school year, "Academic Writing",
 # "[G2]"-style grade). Pages without it have no label, i.e. back sides.
@@ -135,6 +141,36 @@ def extract_student_id(
     # keep IDs as strings to preserve leading zeros
     return student_id, "accepted", ocr_text
 
+# OCR the ID box on some pages of one PDF (runs in a worker process)
+# task - (pdf path, zero-based page indexes)
+# return - extract_student_id results for those pages, in order
+def ocr_pages(
+    task: tuple[Path, list[int]],
+    id_box: tuple[float, float, float, float],
+    id_digits: int,
+    min_confidence: float,
+    psm: int,
+) -> list[tuple[str | None, str, str]]:
+    pdf_path, page_indexes = task
+    print(
+        f"OCR: {pdf_path.name} pages "
+        f"{page_indexes[0] + 1}-{page_indexes[-1] + 1}",
+        flush=True,
+    )
+
+    with pymupdf.open(pdf_path) as document:
+        return [
+            extract_student_id(
+                page=document[page_index],
+                id_box=id_box,
+                id_digits=id_digits,
+                min_confidence=min_confidence,
+                psm=psm,
+            )
+            for page_index in page_indexes
+        ]
+
+
 # prepare one cohort/grade folder for existing PDF preprocessing
 # input_dir - path to input folder containing instrument subfolders
 # output_dir - path to output folder for processed PDFs and manifest
@@ -142,6 +178,7 @@ def extract_student_id(
 # id_box - fractions of page for student ID box
 # id_digits - number of digits in student ID
 # min_confidence - min confidence for OCR result to be accepted
+# workers - number of processes running OCR in parallel
 def prepare_student_pdfs(
     input_dir: Path,
     output_dir: Path,
@@ -150,6 +187,7 @@ def prepare_student_pdfs(
     id_digits: int,
     min_confidence: float = 85,
     psm: int = 6,
+    workers: int = 1,
 ) -> None:
     # validate input and output directories
     input_dir = input_dir.expanduser().resolve()
@@ -212,6 +250,39 @@ def prepare_student_pdfs(
     # validate that Tesseract OCR is accessible
     pytesseract.get_tesseract_version()
 
+    # OCR every page up front, split into chunks so worker processes share
+    # the load (pages are assigned to students in order further below).
+    # One Tesseract thread per process avoids oversubscribing the CPUs.
+    if workers > 1:
+        os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+
+    tasks = []
+
+    for _, pdf_path in sources:
+        with pymupdf.open(pdf_path) as document:
+            page_count = len(document)
+
+        for start in range(0, page_count, OCR_CHUNK_PAGES):
+            tasks.append(
+                (pdf_path, list(range(start, min(start + OCR_CHUNK_PAGES, page_count))))
+            )
+
+    ocr_results = defaultdict(list)
+    chunk_results = parallel_map(
+        partial(
+            ocr_pages,
+            id_box=id_box,
+            id_digits=id_digits,
+            min_confidence=min_confidence,
+            psm=psm,
+        ),
+        tasks,
+        workers=workers,
+    )
+
+    for (pdf_path, _), results in zip(tasks, chunk_results):
+        ocr_results[pdf_path].extend(results)
+
     # create output subfolders for student PDFs and review PDFs
     students_dir = output_dir / "students"
     review_dir = output_dir / "review"
@@ -241,14 +312,8 @@ def prepare_student_pdfs(
             for page_index, page in enumerate(document):
                 suffix = ""
 
-                # extract student ID, status, OCR text from page
-                student_id, status, ocr_text = extract_student_id(
-                    page=page,
-                    id_box=id_box,
-                    id_digits=id_digits,
-                    min_confidence=min_confidence,
-                    psm=psm,
-                )
+                # student ID, status, OCR text read from the page above
+                student_id, status, ocr_text = ocr_results[pdf_path][page_index]
 
                 if student_id is not None:
                     previous_student = student_id
@@ -395,6 +460,7 @@ def main() -> None:
     )
     parser.add_argument("--id-digits", type=int, required=True)
     parser.add_argument("--min-confidence", type=float, default=85)
+    parser.add_argument("--workers", type=int, default=default_workers())
     args = parser.parse_args()
 
     left, top, right, bottom = args.id_box
@@ -441,6 +507,7 @@ def main() -> None:
         id_box=tuple(args.id_box),
         id_digits=args.id_digits,
         min_confidence=args.min_confidence,
+        workers=args.workers,
     )
 
 

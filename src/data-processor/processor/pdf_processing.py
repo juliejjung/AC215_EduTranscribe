@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import pymupdf
 
-from shared.image_preprocessing import preprocess_image_file
+from shared.image_preprocessing import preprocess_image_bytes
 
 # Regex pattern to match PDF filenames
 FILENAME_PATTERN = re.compile(
@@ -122,11 +122,14 @@ def find_compositions(input_dir: Path) -> list[Composition]:
 # composition - Composition object containing student ID, instrument, PDF files
 # output_dir - directory to save rendered PNG files
 # dpi - resolution of rendered PNG files
+# source_bytes - optional contents of composition.files, already read
+#   (avoids reading each PDF again, which is slow on mounted buckets)
 # return - list of Paths to rendered PNG files
 def render_composition(
     composition: Composition,
     output_dir: Path,
     dpi: int = 200,
+    source_bytes: list[bytes] | None = None,
 ) -> list[Path]:
     """Render every PDF page into PNG files."""
 
@@ -147,13 +150,15 @@ def render_composition(
         exist_ok=True,
     )
 
+    if source_bytes is None:
+        source_bytes = [path.read_bytes() for path in composition.files]
+
     output_paths = []
     page_number = 1
 
-    # iterate through each PDF file in composition and render each page to PNF
-    for pdf_path in composition.files:
-        # open PDF file
-        with pymupdf.open(pdf_path) as document:
+    # render each page in memory, normalize it, and write the PNG once
+    for data in source_bytes:
+        with pymupdf.open(stream=data, filetype="pdf") as document:
             for page in document:
                 output_path = (
                     record_output_dir
@@ -161,21 +166,16 @@ def render_composition(
                     f"{page_number:03d}.png"
                 )
 
-                # render page to pixmap with specified dpi
                 pixmap = page.get_pixmap(
                     dpi=dpi,
                     alpha=False,
                 )
 
-                # save pixmap to output path
-                pixmap.save(output_path)
-
-                preprocess_image_file(
-                    input_path=output_path,
-                    output_path=output_path,
+                processed_bytes, _ = preprocess_image_bytes(
+                    pixmap.tobytes("png")
                 )
+                output_path.write_bytes(processed_bytes)
 
-                # append output path to list and increase page number
                 output_paths.append(output_path)
                 page_number += 1
 

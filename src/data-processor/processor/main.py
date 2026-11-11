@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import tempfile
@@ -8,8 +9,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pandas as pd
 
-from .manifest import sha256_file
+from functools import partial
+
+from .parallel import default_workers, parallel_map
 from .pdf_processing import (
+    Composition,
     find_compositions,
     render_composition,
 )
@@ -63,6 +67,91 @@ COHORTS = [
 ]
 
 
+# Render one composition and build its manifest record
+# job - (1-based index, composition) pair
+# total - number of compositions, for progress output
+# return - manifest record dict
+def process_composition(
+    job: tuple[int, Composition],
+    input_dir: Path,
+    output_dir: Path,
+    source_uri_prefix: str | None,
+    total: int,
+) -> dict:
+    index, composition = job
+    record_id = (
+        f"{composition.student_id}_"
+        f"{composition.instrument}"
+    )
+
+    print(
+        f"[{index}/{total}] "
+        f"Processing {record_id}",
+        flush=True,
+    )
+
+    # read each source PDF once for both hashing and rendering
+    source_bytes = [path.read_bytes() for path in composition.files]
+
+    rendered_pages = render_composition(
+        composition=composition,
+        output_dir=output_dir,
+        source_bytes=source_bytes,
+    )
+
+    source_file_names = []
+
+    # collect source file names for manifest
+    for path in composition.files:
+        relative_path = path.relative_to(
+            input_dir
+        ).as_posix()
+
+        if source_uri_prefix is not None:
+            source_file_names.append(
+                f"{source_uri_prefix.rstrip('/')}/"
+                f"{relative_path}"
+            )
+        else:
+            source_file_names.append(
+                str(path)
+            )
+
+    return {
+        "record_id": record_id,
+        "student_id": composition.student_id,
+        "instrument": composition.instrument,
+        "source_files": json.dumps(
+            source_file_names
+        ),
+        "source_file_hashes": json.dumps(
+            [
+                hashlib.sha256(data).hexdigest()
+                for data in source_bytes
+            ]
+        ),
+        "number_of_source_pdfs": len(
+            composition.files
+        ),
+        "number_of_rendered_pages": len(
+            rendered_pages
+        ),
+        "rendered_page_paths": json.dumps(
+            [
+                str(
+                    path.relative_to(
+                        output_dir
+                    )
+                )
+                for path in rendered_pages
+            ]
+        ),
+        "preprocessing_version": (
+            "multi-cohort-v2.0"
+        ),
+    }
+
+
 # Process one cohort of PDFs
 # input_dir - directory containing cohort's PDFs
 # output_dir - directory for processed PDFs, images, reports
@@ -70,6 +159,7 @@ COHORTS = [
 # source_uri_prefix - optional prefix for source file URIs in manifest
 # grade_filter - optional filter for student grade in manifest
 # cohort_filter - optional filter for student cohort in manifest
+# workers - number of processes rendering compositions in parallel
 def run_pipeline(
     input_dir: Path,
     output_dir: Path,
@@ -77,85 +167,23 @@ def run_pipeline(
     source_uri_prefix: str | None = None,
     grade_filter: str | None = None,
     cohort_filter: str | None = None,
+    workers: int = 1,
 ) -> None:
     compositions = find_compositions(input_dir)
-    records = []
 
-    # process each composition and generate manifest records
-    for index, composition in enumerate(
-        compositions,
-        start=1,
-    ):
-        record_id = (
-            f"{composition.student_id}_"
-            f"{composition.instrument}"
-        )
-
-        print(
-            f"[{index}/{len(compositions)}] "
-            f"Processing {record_id}",
-            flush=True,
-        )
-
-        rendered_pages = render_composition(
-            composition=composition,
+    # render compositions (in parallel when workers > 1); records keep
+    # the compositions' order
+    records = parallel_map(
+        partial(
+            process_composition,
+            input_dir=input_dir,
             output_dir=output_dir,
-        )
-
-        source_file_names = []
-
-        # collect source file names and hashes for manifest
-        for path in composition.files:
-            relative_path = path.relative_to(
-                input_dir
-            ).as_posix()
-
-            if source_uri_prefix is not None:
-                source_file_names.append(
-                    f"{source_uri_prefix.rstrip('/')}/"
-                    f"{relative_path}"
-                )
-            else:
-                source_file_names.append(
-                    str(path)
-                )
-
-        # create manifest record for composition
-        records.append(
-            {
-                "record_id": record_id,
-                "student_id": composition.student_id,
-                "instrument": composition.instrument,
-                "source_files": json.dumps(
-                    source_file_names
-                ),
-                "source_file_hashes": json.dumps(
-                    [
-                        sha256_file(path)
-                        for path in composition.files
-                    ]
-                ),
-                "number_of_source_pdfs": len(
-                    composition.files
-                ),
-                "number_of_rendered_pages": len(
-                    rendered_pages
-                ),
-                "rendered_page_paths": json.dumps(
-                    [
-                        str(
-                            path.relative_to(
-                                output_dir
-                            )
-                        )
-                        for path in rendered_pages
-                    ]
-                ),
-                "preprocessing_version": (
-                    "multi-cohort-v2.0"
-                ),
-            }
-        )
+            source_uri_prefix=source_uri_prefix,
+            total=len(compositions),
+        ),
+        enumerate(compositions, start=1),
+        workers=workers,
+    )
 
     # attach student data to manifest records
     records = attach_student_data(
@@ -341,6 +369,7 @@ def run_all_cohorts(
     output_uri_prefix: str | None = None,
     cohorts: list[str] | None = None,
     prune_runs: bool = False,
+    workers: int = 1,
 ) -> None:
     selected = select_cohorts(cohorts)
     input_dir = input_dir.resolve()
@@ -437,6 +466,7 @@ def run_all_cohorts(
                 id_digits=6,
                 min_confidence=85,
                 psm=cohort["ocr_psm"],
+                workers=workers,
             )
 
             composition_input = (
@@ -476,6 +506,7 @@ def run_all_cohorts(
             source_uri_prefix=cohort_source_uri,
             grade_filter=cohort["grade"],
             cohort_filter=cohort["cohort"],
+            workers=workers,
         )
 
         manifest_path = (
@@ -745,6 +776,15 @@ def main() -> None:
         ),
     )
 
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=default_workers(),
+        help=(
+            "Processes for OCR and rendering (default: available CPUs)."
+        ),
+    )
+
     args = parser.parse_args()
 
     run_all_cohorts(
@@ -757,6 +797,7 @@ def main() -> None:
         output_uri_prefix=args.output_uri,
         cohorts=args.cohorts,
         prune_runs=args.prune_runs,
+        workers=args.workers,
     )
 
 

@@ -207,3 +207,60 @@ def test_find_compositions_groups_numbered_pages(tmp_path):
 
 def test_tester_translation_is_still_skipped():
     assert parse_filename("103027_TEWL_tester_translation.pdf") is None
+
+
+# render_composition
+
+
+def make_pdf(path: Path, pages: int) -> Path:
+    import pymupdf
+
+    document = pymupdf.open()
+    for number in range(pages):
+        document.new_page(width=200, height=200).insert_text((20, 100), f"page {number}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document.save(path)
+    document.close()
+    return path
+
+
+def test_render_composition_writes_each_page_once(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from processor.pdf_processing import Composition, render_composition
+
+    front = make_pdf(tmp_path / "in" / "101007_WIAT_Front.pdf", 2)
+    back = make_pdf(tmp_path / "in" / "101007_WIAT_Back.pdf", 1)
+    composition = Composition("101007", "WIAT", [front, back])
+
+    writes = []
+    real_write = Path.write_bytes
+    monkeypatch.setattr(
+        Path, "write_bytes", lambda self, data: writes.append(self.name) or real_write(self, data)
+    )
+
+    pages = render_composition(composition, tmp_path / "out", dpi=50)
+
+    assert [p.name for p in pages] == [
+        "101007_WIAT_page_001.png",
+        "101007_WIAT_page_002.png",
+        "101007_WIAT_page_003.png",
+    ]
+    assert sorted(writes) == sorted(p.name for p in pages)
+    for page in pages:
+        with Image.open(page) as image:
+            assert (image.format, image.mode) == ("PNG", "RGB")
+
+
+def test_render_composition_uses_given_bytes(tmp_path):
+    from processor.pdf_processing import Composition, render_composition
+
+    source = make_pdf(tmp_path / "in" / "101007_TEWL.pdf", 2)
+    data = source.read_bytes()
+    source.unlink()  # rendering must not need the file again
+
+    pages = render_composition(
+        Composition("101007", "TEWL", [source]), tmp_path / "out", dpi=50, source_bytes=[data]
+    )
+
+    assert len(pages) == 2
