@@ -681,3 +681,52 @@ def get_run_reviews(run_id: str):
     finally:
         if engine.dialect.name == 'sqlite':
             engine.dispose()
+
+
+
+def get_relevant_teacher_reviews(
+    record_id: str,
+    limit: int = 3,
+) -> list[dict]:
+    """
+    Retrieve previous edited teacher reviews as OCR context.
+
+    Excludes the current submission and flagged reviews.
+    """
+
+    limit = max(1, min(limit, 5))
+    engine = get_sqlalchemy_engine()
+
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("""
+                    SELECT
+                        r.verbatim AS original_text,
+                        t.teacher_transcription AS corrected_text
+                    FROM teacher_reviews AS t
+                    JOIN ocr_runs AS r
+                      ON t.run_id = r.run_id
+                    WHERE t.record_id != :record_id
+                      AND t.review_status = 'edited'
+                      AND r.status = 'completed'
+                      AND r.is_mock = 0
+                      AND r.verbatim IS NOT NULL
+                      AND t.teacher_transcription IS NOT NULL
+                      AND t.teacher_transcription != r.verbatim
+                    ORDER BY
+                        t.reviewed_at DESC,
+                        t.review_id DESC
+                    LIMIT :limit
+                """),
+                {
+                    "record_id": record_id,
+                    "limit": limit,
+                },
+            ).mappings().all()
+
+            return [dict(row) for row in rows]
+
+    finally:
+        if engine.dialect.name == "sqlite":
+            engine.dispose()

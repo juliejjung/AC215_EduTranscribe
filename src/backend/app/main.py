@@ -12,6 +12,10 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
+import asyncio
+
+import google.auth.transport.requests
+import google.oauth2.id_token
 
 
 from app.database import (
@@ -26,7 +30,8 @@ from app.database import (
     finalize_ocr_run,
     save_run_review,
     get_ocr_run,
-    get_run_reviews
+    get_run_reviews,
+    get_relevant_teacher_reviews
 
 )
 
@@ -35,9 +40,14 @@ from app.database import (
 MAX_UPLOAD_BYTES = int(
     os.getenv("MAX_UPLOAD_BYTES", str(20 * 1024 * 1024))
 )
+
 MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "10"))
 OCR_SERVICE_URL = os.getenv("OCR_SERVICE_URL", "").rstrip("/")
+OCR_AUTH_AUDIENCE = os.getenv(
+    "OCR_AUTH_AUDIENCE", ""
+).rstrip("/")
 OCR_TIMEOUT_SECONDS = float(os.getenv("OCR_TIMEOUT_SECONDS", "60"))
+
 
 DATA_OUTPUT_DIR = Path(
     os.getenv("DATA_OUTPUT_DIR", "/data/outputs")
@@ -185,6 +195,33 @@ def normalize_upload(
 # OCR service communication
 # --------------------------------------------------
 
+
+
+async def get_ocr_auth_headers() -> dict[str, str]:
+    """Get an ID token when calling private Cloud Run OCR."""
+
+    if not OCR_AUTH_AUDIENCE:
+        # Local OCR services don't require Google authentication.
+        return {}
+
+    def fetch_token():
+        request = google.auth.transport.requests.Request()
+        return google.oauth2.id_token.fetch_id_token(
+            request,
+            OCR_AUTH_AUDIENCE,
+        )
+
+    try:
+        token = await asyncio.to_thread(fetch_token)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not authenticate with OCR service",
+        ) from exc
+
+    return {"Authorization": f"Bearer {token}"}
+
+
 async def call_ocr(
     image: bytes,
     mime: str,
@@ -206,6 +243,7 @@ async def call_ocr(
         ) as client:
             reply = await client.post(
                 f"{OCR_SERVICE_URL}/transcribe",
+                headers=await get_ocr_auth_headers(),
                 files={
                     "file": (
                         f"page_{page_number:03d}.png",
@@ -246,8 +284,37 @@ async def call_ocr(
     )
 
 
+
+def format_teacher_context(
+    reviews: list[dict],
+) -> str | None:
+    """Format previous corrections for the OCR model."""
+
+    if not reviews:
+        return None
+
+    examples = []
+
+    for review in reviews:
+        original = review["original_text"]
+        corrected = review["corrected_text"]
+
+        examples.append({
+            "original_ocr": original,
+            "teacher_correction": corrected,
+        })
+
+    return json.dumps(
+        examples,
+        ensure_ascii=False,
+    )
+
+
+
+
 async def call_composition_ocr(
     images: list[tuple[bytes, str]],
+    retrieved_context: str | None = None,
 ) -> dict:
     """Send a complete composition to the OCR service."""
 
@@ -288,7 +355,13 @@ async def call_composition_ocr(
         ) as client:
             response = await client.post(
                 f"{OCR_SERVICE_URL}/transcribe-composition",
+                headers=await get_ocr_auth_headers(),
                 files=files,
+                data=(
+                    {"retrieved_context": retrieved_context}
+                    if retrieved_context
+                    else {}
+                ),
             )
 
             response.raise_for_status()
@@ -751,8 +824,22 @@ async def transcribe_document(record_id: str):
     )
 
     try:
-        # Call the OCR service.
-        result = await call_composition_ocr(images)
+        # Retrieve previous teacher corrections only when
+        # explicitly enabled for the test environment.
+        retrieved_context = None
+
+        if os.getenv("ENABLE_OCR_RETRIEVAL", "false").lower() == "true":
+            reviews = get_relevant_teacher_reviews(
+                record_id=record_id,
+                limit=3,
+            )
+            retrieved_context = format_teacher_context(reviews)
+
+        # Send the composition and optional context to OCR.
+        result = await call_composition_ocr(
+            images,
+            retrieved_context=retrieved_context,
+        )
 
         # Extract actual OCR metadata.
         is_mock = bool(
@@ -765,7 +852,6 @@ async def transcribe_document(record_id: str):
             else "llm-ocr"
         )
 
-       
         # Save the historical and latest results atomically.
         finalize_ocr_run(
             run_id=run_id,

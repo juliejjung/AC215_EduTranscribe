@@ -224,3 +224,96 @@ def test_submission_includes_saved_ocr():
         "[SYNTHETIC MOCK] I lik my dog"
     )
     assert result["review_status"] == "not_reviewed"
+
+
+from unittest.mock import patch
+import pytest
+
+
+@pytest.mark.asyncio
+async def test_ocr_auth_headers():
+    from app.main import get_ocr_auth_headers
+
+    with patch(
+        "app.main.OCR_AUTH_AUDIENCE",
+        "https://ac215-ocr-1066449046945.us-east1.run.app",
+    ), patch(
+        "google.oauth2.id_token.fetch_id_token",
+        return_value="synthetic-test-token",
+    ) as mock_fetch:
+
+        headers = await get_ocr_auth_headers()
+
+        assert headers == {
+            "Authorization": "Bearer synthetic-test-token"
+        }
+
+        assert mock_fetch.call_args.args[1] == (
+            "https://ac215-ocr-1066449046945.us-east1.run.app"
+        )
+
+
+
+def test_composition_ocr_sends_retrieved_context(monkeypatch):
+    import asyncio
+    import httpx
+    from app import main
+
+    captured = {}
+
+    def mock_ocr_service(request):
+        captured["url"] = str(request.url)
+        captured["body"] = request.content
+
+        return httpx.Response(
+            200,
+            json={
+                "verbatim": "I lik my dog",
+                "adult_readable": "I like my dog",
+                "needs_review": False,
+                "is_mock": True,
+            },
+        )
+
+    transport = httpx.MockTransport(mock_ocr_service)
+
+    original_client = httpx.AsyncClient
+
+    def test_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return original_client(*args, **kwargs)
+
+    async def mock_auth_headers():
+        return {"Authorization": "Bearer synthetic-token"}
+
+    monkeypatch.setattr(
+        main,
+        "OCR_SERVICE_URL",
+        "https://synthetic-ocr.example",
+    )
+    monkeypatch.setattr(
+        main,
+        "get_ocr_auth_headers",
+        mock_auth_headers,
+    )
+    monkeypatch.setattr(httpx, "AsyncClient", test_client)
+
+    context = (
+        '[{"original_ocr": "I lik my dog", '
+        '"teacher_correction": "I like my dog"}]'
+    )
+
+    result = asyncio.run(
+        main.call_composition_ocr(
+            [(b"synthetic-image-bytes", "image/png")],
+            retrieved_context=context,
+        )
+    )
+
+    assert result["verbatim"] == "I lik my dog"
+    assert captured["url"].endswith("/transcribe-composition")
+    assert b'name="retrieved_context"' in captured["body"]
+    assert context.encode("utf-8") in captured["body"]
+
+    print("OCR multipart context test PASSED!")
+
