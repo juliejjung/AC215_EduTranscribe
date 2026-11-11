@@ -1,0 +1,17 @@
+# Keep build contexts small and free of private data / secrets
+.git
+.dvc
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.py[cod]
+**/.DS_Store
+
+# Private environment files and student data
+.env
+.env.*
+data/
+src/backend/data/
+src/ocr-agent/samples/
+src/ocr-agent/outputs/
+docs/
