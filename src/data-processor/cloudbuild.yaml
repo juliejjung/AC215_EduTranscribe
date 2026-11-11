@@ -1,0 +1,20 @@
+# Builds the data-processor image and pushes it to Artifact Registry.
+# Run via src/data-processor/deploy_job.sh, which uploads only the files
+# the Dockerfile needs (never data/ or .env).
+substitutions:
+  _REGION: us-central1
+  _REPO: ac215-images
+  _IMAGE: data-processor
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - src/data-processor/Dockerfile
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:latest
+      - .
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE}:latest
