@@ -1,0 +1,140 @@
+from pathlib import Path
+
+import pytest
+
+from processor.manifest import sha256_file
+from processor.pdf_processing import (
+    find_compositions,
+    front_before_back,
+    parse_filename,
+)
+
+
+# parse_filename
+
+
+@pytest.mark.parametrize(
+    ("filename", "instrument"),
+    [
+        ("101007_Beaver.pdf", "BEAVER"),
+        ("101007_beaver.PDF", "BEAVER"),
+        ("101007_tewl.pdf", "TEWL"),
+        ("101007_Wiat.pdf", "WIAT"),
+        ("101007_OneDay.pdf", "ONEDAY"),
+        ("101007_Pets.pdf", "PETS"),
+    ],
+)
+def test_parse_filename_is_case_insensitive(filename, instrument):
+    parsed = parse_filename(filename)
+
+    assert parsed["student_id"] == "101007"
+    assert parsed["instrument"] == instrument
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "101007_Unknown.pdf",
+        "TEWL_101007.pdf",
+        "101007_TEWL.png",
+        "101007_TEWL_Middle.pdf",
+        "abc_TEWL.pdf",
+        "scan_0001.pdf",
+    ],
+)
+def test_parse_filename_rejects_unexpected_names(filename):
+    assert parse_filename(filename) is None
+
+
+def test_parse_filename_uses_only_the_file_name():
+    parsed = parse_filename(Path("G2 cohort_Grade 2/TEWL/101007_TEWL.pdf"))
+
+    assert parsed == {"student_id": "101007", "instrument": "TEWL", "side": None}
+
+
+# front_before_back
+
+
+def test_front_before_back_orders_front_first():
+    files = [
+        Path("102045_WIAT_Back.pdf"),
+        Path("102045_WIAT_Front.pdf"),
+    ]
+
+    assert sorted(files, key=front_before_back) == [
+        Path("102045_WIAT_Front.pdf"),
+        Path("102045_WIAT_Back.pdf"),
+    ]
+
+
+def test_front_before_back_puts_unparseable_last():
+    files = [Path("junk.pdf"), Path("102045_WIAT_Back.pdf"), Path("102045_WIAT.pdf")]
+
+    ordered = sorted(files, key=front_before_back)
+
+    assert ordered[0] == Path("102045_WIAT.pdf")
+    assert ordered[-1] == Path("junk.pdf")
+
+
+# find_compositions
+
+
+def touch(path: Path, data: bytes = b"") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def test_find_compositions_groups_front_and_back(tmp_path):
+    touch(tmp_path / "WIAT" / "102045_WIAT_Back.pdf")
+    touch(tmp_path / "WIAT" / "102045_WIAT_Front.pdf")
+    touch(tmp_path / "TEWL" / "102045_TEWL.pdf")
+
+    compositions = find_compositions(tmp_path)
+
+    assert [(c.student_id, c.instrument) for c in compositions] == [
+        ("102045", "TEWL"),
+        ("102045", "WIAT"),
+    ]
+    wiat = compositions[1]
+    assert [f.name for f in wiat.files] == [
+        "102045_WIAT_Front.pdf",
+        "102045_WIAT_Back.pdf",
+    ]
+
+
+def test_find_compositions_merges_instrument_case_variants(tmp_path):
+    touch(tmp_path / "a" / "101007_Beaver.pdf")
+    touch(tmp_path / "b" / "101007_BEAVER_Back.pdf")
+
+    compositions = find_compositions(tmp_path)
+
+    assert len(compositions) == 1
+    assert compositions[0].instrument == "BEAVER"
+    assert len(compositions[0].files) == 2
+
+
+def test_find_compositions_skips_non_pdfs_and_bad_names(tmp_path, capsys):
+    touch(tmp_path / "101007_TEWL.pdf")
+    touch(tmp_path / "notes.txt")
+    touch(tmp_path / "scan_0001.pdf")
+
+    compositions = find_compositions(tmp_path)
+
+    assert len(compositions) == 1
+    assert "Could not parse filename: scan_0001.pdf" in capsys.readouterr().out
+
+
+def test_find_compositions_empty_dir(tmp_path):
+    assert find_compositions(tmp_path) == []
+
+
+# sha256_file
+
+
+def test_sha256_file_matches_known_digest(tmp_path):
+    path = touch(tmp_path / "file.bin", b"abc")
+
+    assert sha256_file(path) == (
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    )

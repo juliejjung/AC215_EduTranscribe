@@ -20,6 +20,7 @@ def extract_student_id(
     id_box: tuple[float, float, float, float],
     id_digits: int,
     min_confidence: float,
+    psm: int = 6,
 ) -> tuple[str | None, str, str]:
     # Box coordinates are fractions of the displayed page:
     # left, top, right, bottom.
@@ -51,7 +52,7 @@ def extract_student_id(
     # treat the cropped box as a small block of printed text
     data = pytesseract.image_to_data(
         image,
-        config="--psm 6",
+        config=f"--psm {psm}",
         output_type=Output.DICT,
         timeout=30,
     )
@@ -108,6 +109,7 @@ def prepare_student_pdfs(
     id_box: tuple[float, float, float, float],
     id_digits: int,
     min_confidence: float = 85,
+    psm: int = 6,
 ) -> None:
     # validate input and output directories
     input_dir = input_dir.expanduser().resolve()
@@ -193,6 +195,7 @@ def prepare_student_pdfs(
                     id_box=id_box,
                     id_digits=id_digits,
                     min_confidence=min_confidence,
+                    psm=psm,
                 )
 
                 # group pages by student ID and instrument
@@ -320,12 +323,12 @@ def main() -> None:
 
         if (
             not separator
-            or instrument not in {"TEWL", "BEAVER", "WIAT"}
+            or instrument not in {"TEWL", "BEAVER", "WIAT", "ONEDAY", "PETS"}
             or not folder
         ):
             parser.error(
-                'Use --instrument "TEWL=folder", '
-                '"Beaver=folder", or "WIAT=folder".'
+                'Use --instrument "TEWL=folder", "Beaver=folder", '
+                '"WIAT=folder", "OneDay=folder", or "Pets=folder".'
             )
 
         if instrument in instrument_folders:

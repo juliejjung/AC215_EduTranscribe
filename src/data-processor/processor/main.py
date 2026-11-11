@@ -30,10 +30,15 @@ COHORTS = [
         "grade": "G1",
         "cohort": "K",
         "prepare": True,
+        # printed student ID label is at the top of the page
+        # (left, top, right, bottom as fractions of the page)
+        "id_box": (0.0, 0.0, 1.0, 0.15),
+        "ocr_psm": 6,
+        # instrument key -> folder name in the raw data
         "instrument_folders": {
-            "TEWL": "TEWL",
-            "Beaver": "Beaver",
-            "WIAT": "WIAT",
+            "TEWL": "TEWL_SKA",
+            "OneDay": "One Day",
+            "Pets": "Pets",
         },
     },
     {
@@ -42,8 +47,13 @@ COHORTS = [
         "grade": "G3",
         "cohort": "G2",
         "prepare": True,
+        # printed student ID label is in the bottom-left corner on a
+        # halftone background; sparse-text OCR (psm 11) reads it reliably
+        "id_box": (0.0, 0.85, 0.5, 1.0),
+        "ocr_psm": 11,
+        # instrument key -> folder name in the raw data
         "instrument_folders": {
-            "TEWL": "TEWL",
+            "TEWL": "TEWL_KIT",
             "Beaver": "Beaver",
             "WIAT": "WIAT",
         },
@@ -302,14 +312,10 @@ def run_all_cohorts(
                         "instrument_folders"
                     ]
                 ),
-                id_box=(
-                    0.0,
-                    0.0,
-                    1.0,
-                    0.15,
-                ),
+                id_box=cohort["id_box"],
                 id_digits=6,
                 min_confidence=85,
+                psm=cohort["ocr_psm"],
             )
 
             composition_input = (
@@ -348,10 +354,20 @@ def run_all_cohorts(
             / "agent_input_manifest.csv"
         )
 
-        manifest = pd.read_csv(
-            manifest_path,
-            dtype={"student_id": "string"},
-        )
+        try:
+            manifest = pd.read_csv(
+                manifest_path,
+                dtype={"student_id": "string"},
+            )
+        except pd.errors.EmptyDataError:
+            manifest = pd.DataFrame()
+
+        if manifest.empty:
+            raise RuntimeError(
+                f"Cohort {cohort_name} produced no compositions. "
+                "If it needs preparation, check prepared/page_manifest.csv "
+                "for pages sent to review (e.g. wrong id_box)."
+            )
 
         manifest["cohort"] = cohort_name
 

@@ -57,8 +57,7 @@ def load_student_data(path: Path) -> pd.DataFrame:
         dtype={"ST_ID": "string"},
     )
 
-    data = data[data["grade"] == "G2"].copy()
-
+    # grade/cohort filtering is done per cohort in attach_student_data
     missing_columns = REQUIRED_COLUMNS - set(data.columns)
 
     # if any required columns are missing, raise error
