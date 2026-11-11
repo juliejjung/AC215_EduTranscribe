@@ -5,7 +5,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
 ENV UV_PYTHON_DOWNLOADS=0
 ENV UV_LINK_MODE=copy
 ENV PYTHONUNBUFFERED=1
-ENV PYTHONPATH=/workspace/src:/workspace/src/data-processor
+ENV PYTHONPATH=/workspace/src/data-processor:/workspace/src
 
 WORKDIR /workspace
 
@@ -15,10 +15,15 @@ RUN apt-get update \
 
 COPY pyproject.toml uv.lock README.md ./
 
-COPY src/data-processor/ src/data-processor/
-COPY src/shared/ src/shared/
-COPY src/ocr-agent/pyproject.toml src/ocr-agent/pyproject.toml
+COPY src/data-processor/pyproject.toml \
+     src/data-processor/pyproject.toml
+
+COPY src/data-processor/processor \
+     src/data-processor/processor
+
+COPY src/shared \
+     src/shared
 
 RUN uv sync --frozen --package data-processor --no-dev
 
-ENTRYPOINT ["uv", "run", "--no-sync", "--package", "data-processor", "python", "-m", "processor.main"]
+ENTRYPOINT ["uv", "run", "--no-sync", "--package", "data-processor", "python", "-m", "processor.gcs_pipeline"]
