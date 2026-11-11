@@ -496,3 +496,50 @@ def test_remove_tree_still_raises_other_errors(tmp_path, monkeypatch):
 
     with pytest.raises(PermissionError):
         remove_tree(tree)
+
+
+def test_run_pipeline_parallel_matches_sequential(tmp_path, monkeypatch):
+    import pymupdf
+
+    import processor.main as main_module
+
+    monkeypatch.setattr(
+        main_module, "attach_student_data", lambda records, **kwargs: records
+    )
+    input_dir = tmp_path / "in"
+
+    for name, pages in [
+        ("101007_WIAT_Front.pdf", 1),
+        ("101007_WIAT_Back.pdf", 1),
+        ("101008_TEWL.pdf", 2),
+        ("101009_Beaver.pdf", 1),
+    ]:
+        document = pymupdf.open()
+        for _ in range(pages):
+            document.new_page(width=100, height=100)
+        input_dir.mkdir(exist_ok=True)
+        document.save(input_dir / name)
+        document.close()
+
+    manifests = []
+
+    for workers in (1, 3):
+        output_dir = tmp_path / f"out_{workers}"
+        main_module.run_pipeline(
+            input_dir=input_dir,
+            output_dir=output_dir,
+            student_data_path=tmp_path / "unused.xlsx",
+            source_uri_prefix="gs://raw/",
+            workers=workers,
+        )
+        manifests.append(
+            pd.read_csv(output_dir / "reports" / "agent_input_manifest.csv")
+        )
+
+    pd.testing.assert_frame_equal(manifests[0], manifests[1])
+    assert list(manifests[0]["record_id"]) == ["101007_WIAT", "101008_TEWL", "101009_BEAVER"]
+    assert list(manifests[0]["number_of_rendered_pages"]) == [2, 2, 1]
+    assert json.loads(manifests[0]["source_files"][0]) == [
+        "gs://raw/101007_WIAT_Front.pdf",
+        "gs://raw/101007_WIAT_Back.pdf",
+    ]

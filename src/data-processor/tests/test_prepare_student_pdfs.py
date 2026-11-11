@@ -364,3 +364,38 @@ def test_front_only_in_combined_scan_is_kept_when_back_is_separate(tmp_path):
     assert statuses[("3rd_ALL Students_TEWL.pdf", "2")] == "skipped_duplicate"
     assert students == ["102032_TEWL.pdf", "102032_TEWL_Back.pdf"]
     assert page_count(tmp_path / "output" / "students" / "102032_TEWL_Back.pdf") == 1
+
+
+@requires_tesseract
+def test_parallel_ocr_matches_sequential_across_chunks(tmp_path, monkeypatch):
+    # a scan longer than one OCR chunk, with a back page right after the
+    # chunk boundary, must give the same result in parallel
+    import processor.prepare_student_pdfs as prepare_module
+
+    monkeypatch.setattr(prepare_module, "OCR_CHUNK_PAGES", 2)
+    pages = [("front", "101030"), ("back",), ("front", "102057"), ("back",), ("back",)]
+    settings = cohort("G2_cohort_Grade_3")
+    results = []
+
+    for workers in (1, 3):
+        root = tmp_path / f"workers_{workers}"
+        make_scan(root / "input" / "TEWL_KIT" / "class.pdf", pages)
+        prepare_student_pdfs(
+            input_dir=root / "input",
+            output_dir=root / "output",
+            instrument_folders={"TEWL": "TEWL_KIT"},
+            id_box=settings["id_box"],
+            id_digits=6,
+            min_confidence=85,
+            psm=settings["ocr_psm"],
+            workers=workers,
+        )
+        with (root / "output" / "page_manifest.csv").open() as file:
+            rows = [(r["source_page"], r["student_id"], r["status"]) for r in csv.DictReader(file)]
+        students = sorted(p.name for p in (root / "output" / "students").iterdir())
+        results.append((rows, students))
+
+    assert results[0] == results[1]
+    assert [status for _, _, status in results[0][0]] == [
+        "accepted", "accepted_back", "accepted", "accepted_back", "accepted_back",
+    ]
