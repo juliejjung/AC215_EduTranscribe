@@ -46,7 +46,10 @@ def download_gcs_prefix(
 ) -> int:
     # split GCS URI into bucket and prefix
     bucket_name, prefix = split_gcs_uri(gcs_uri)
-    prefix = prefix.rstrip("/") + "/"
+    prefix = prefix.strip("/")
+
+    if prefix:
+        prefix = f"{prefix}/"
 
     # get bucket and list blobs under prefix
     bucket = client.bucket(bucket_name)
@@ -54,10 +57,13 @@ def download_gcs_prefix(
 
     # iterate over blobs and download to local directory
     for blob in bucket.list_blobs(prefix=prefix):
-        relative_path = blob.name.removeprefix(prefix)
-
-        if not relative_path:
-            continue
+        if not blob.name.lower().endswith(".pdf"):
+                    continue
+        
+        if prefix:
+            relative_path = blob.name.removeprefix(prefix)
+        else:
+            relative_path = blob.name
 
         # create local directory and download blob to file
         destination = local_dir / relative_path
