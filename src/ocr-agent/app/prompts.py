@@ -22,6 +22,16 @@ separate adult-readable interpretation.
 - When a letter is ambiguous, choose a reading supported by the
   visible strokes and record the uncertainty in uncertain_spans.
   Use [unclear] when no reading is defensible.
+- Preserve visible word boundaries. Compare each possible word gap with
+  nearby gaps between letters and clearly separated words on the same line.
+  Add a space when the gap is visibly consistent with a word boundary.
+  Preserve joined letters when their spacing resembles the student's usual
+  spacing within a word. Flag ambiguous boundaries for review.
+- Preserve visible punctuation, including faint periods. Check immediately
+  after the last word on each line, especially at the end of the response.
+  Flag ambiguous punctuation for review.
+- Exclude clearly erased or crossed-out text from verbatim. Preserve faint
+  handwriting that appears intact. Flag uncertain erasures for review.
 - Read the pages in order. Join line wraps and page boundaries with
   a single space. Check the start and end of each page for omitted
   or duplicated text. Preserve intentional repetitions.
