@@ -21,10 +21,11 @@ GCS_METADATA_URI="${GCS_METADATA_URI:-gs://${PROJECT_ID}-handwriting-raw/combine
 GCS_OUTPUT_URI="${GCS_OUTPUT_URI:-gs://${PROJECT_ID}-handwriting-processed/}"
 
 # Cloud Run job disk is in-memory: the pipeline downloads all raw PDFs
-# (~5 GB) into a temp dir, so memory must exceed the raw data size.
-MEMORY="${MEMORY:-16Gi}"
-CPU="${CPU:-4}"
-TASK_TIMEOUT="${TASK_TIMEOUT:-60m}"
+# (~5 GB) into a temp dir and writes all outputs there before uploading,
+# so memory must exceed raw data + outputs.
+MEMORY="${MEMORY:-32Gi}"
+CPU="${CPU:-8}"
+TASK_TIMEOUT="${TASK_TIMEOUT:-120m}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 

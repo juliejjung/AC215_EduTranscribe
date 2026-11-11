@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from google.cloud import storage
-from .main import run_pipeline
+from .main import run_all_cohorts
 
 
 # set up logging
@@ -210,8 +210,9 @@ def main() -> None:
             local_path=local_metadata_path,
         )
 
-        # run preprocessing pipeline on local files and metadata
-        run_pipeline(
+        # run preprocessing for every configured cohort (prepares the
+        # multi-student scans for Kindergarten/Grade 3 before processing)
+        run_all_cohorts(
             input_dir=local_input_dir,
             output_dir=local_output_dir,
             student_data_path=local_metadata_path,

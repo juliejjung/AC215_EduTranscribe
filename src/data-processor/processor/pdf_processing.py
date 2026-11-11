@@ -9,7 +9,7 @@ from shared.image_preprocessing import preprocess_image_file
 # Regex pattern to match PDF filenames
 FILENAME_PATTERN = re.compile(
     r"^(?P<student_id>\d+)_"
-    r"(?P<instrument>TEWL|Beaver|WIAT)"
+    r"(?P<instrument>TEWL|Beaver|WIAT|OneDay|Pets)"
     r"(?:_(?P<side>Front|Back))?"
     r"\.pdf$",
     flags=re.IGNORECASE,
