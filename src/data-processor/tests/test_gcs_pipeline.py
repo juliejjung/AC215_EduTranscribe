@@ -221,6 +221,7 @@ def test_main_runs_all_cohorts_and_uploads(monkeypatch):
     assert calls["run"]["input_dir"] == calls["prefix"][1]
     assert calls["run"]["student_data_path"] == calls["file"][1]
     assert calls["run"]["source_uri_prefix"] == "gs://raw/"
+    assert calls["run"]["output_uri_prefix"] == "gs://processed/"
     assert calls["upload"] == ("gs://processed/", ["done.txt"])
 
 

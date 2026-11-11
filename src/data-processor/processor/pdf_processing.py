@@ -10,7 +10,9 @@ from shared.image_preprocessing import preprocess_image_file
 FILENAME_PATTERN = re.compile(
     r"^(?P<student_id>\d+)_"
     r"(?P<instrument>TEWL|Beaver|WIAT|OneDay|Pets)"
-    r"(?:_(?P<side>Front|Back))?"
+    # side may be separated by "_" or " " (e.g. "102220_WIAT Front.pdf");
+    # a page number is also accepted (e.g. "102153_Beaver_2.pdf")
+    r"(?:[_ ](?P<side>Front|Back|\d+))?"
     r"\.pdf$",
     flags=re.IGNORECASE,
 )
@@ -45,7 +47,7 @@ def parse_filename(path: Path | str) -> dict | None:
 
 # Sort front files before back files
 # path - PDF file path
-# return - tuple with 0 for front, 1 for back, and filename
+# return - tuple with 0 for front, 1 for back, 1 + n for page n, and filename
 def front_before_back(path: Path) -> tuple[int, str]:
     parsed = parse_filename(path)
 
@@ -54,7 +56,10 @@ def front_before_back(path: Path) -> tuple[int, str]:
 
     side = parsed["side"]
 
-    if side is None or side.lower() == "front":
+    # page numbers sort numerically (_1, _2, ..., _10), after front/back
+    if side is not None and side.isdigit():
+        order = 1 + int(side)
+    elif side is None or side.lower() == "front":
         order = 0
     else:
         order = 1

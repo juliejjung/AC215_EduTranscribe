@@ -9,6 +9,46 @@ import pytesseract
 from PIL import Image
 from pytesseract import Output
 
+from .pdf_processing import parse_filename
+
+# Text printed on every student ID label (school year, "Academic Writing",
+# "[G2]"-style grade). Pages without it have no label, i.e. back sides.
+LABEL_PATTERN = re.compile(
+    r"Academic|Writing|20\d\d|\[\s*[GK0-9]",
+    flags=re.IGNORECASE,
+)
+
+
+# Check whether OCR text from the ID box contains a printed student label
+# ocr_text - text recognized in the ID box
+# return - True if label text is present
+def has_label(ocr_text: str) -> bool:
+    return bool(LABEL_PATTERN.search(ocr_text or ""))
+
+
+# Combined scans of a whole grade, e.g. "1st_ALL Students_OneDay_final.pdf"
+COMBINED_SOURCE_PATTERN = re.compile(r"all\s*students", flags=re.IGNORECASE)
+
+
+# Check whether a source PDF is a combined all-students scan
+# path - source PDF path
+# return - True if its filename marks it as a combined scan
+def is_combined_source(path: Path) -> bool:
+    return bool(COMBINED_SOURCE_PATTERN.search(Path(path).name))
+
+
+# Filename suffix for a side parsed from a filename
+# side - None, "Front", "Back", or a page number
+# return - "" for fronts, "_Back" for backs, "_<n>" for page numbers
+def side_suffix(side: str | None) -> str:
+    if side is None or side.lower() == "front":
+        return ""
+
+    if side.lower() == "back":
+        return "_Back"
+
+    return f"_{side}"
+
 
 # Read ID box and return student ID, status, OCR text
 # page - Page object
@@ -178,7 +218,8 @@ def prepare_student_pdfs(
     students_dir.mkdir(parents=True, exist_ok=True)
     review_dir.mkdir(parents=True, exist_ok=True)
 
-    # each group stores source PDF paths and zero-based page numbers
+    # each group, keyed by (student ID, instrument, filename suffix such as
+    # "" or "_Back"), stores source PDF paths and zero-based page numbers
     grouped = defaultdict(list)
     rows = []
 
@@ -186,9 +227,20 @@ def prepare_student_pdfs(
     for source_number, (instrument, pdf_path) in enumerate(sources, start=1):
         print(f"Reading: {pdf_path.relative_to(input_dir)}")
 
+        # student whose labeled front page most recently preceded this page
+        # in the same PDF; unlabeled pages after it are that student's back
+        previous_student = None
+
         # iterate through each page in PDF and extract student ID, status, and OCR text
         with pymupdf.open(pdf_path) as document:
+            # a single-page file named by student (e.g. 102032_OneDay_Back.pdf)
+            # can fall back to its filename. Multi-page files are class scans
+            # named after only their first student, so their names are ignored.
+            named = parse_filename(pdf_path) if len(document) == 1 else None
+
             for page_index, page in enumerate(document):
+                suffix = ""
+
                 # extract student ID, status, OCR text from page
                 student_id, status, ocr_text = extract_student_id(
                     page=page,
@@ -198,13 +250,31 @@ def prepare_student_pdfs(
                     psm=psm,
                 )
 
-                # group pages by student ID and instrument
                 if student_id is not None:
-                    grouped[(student_id, instrument)].append(
+                    previous_student = student_id
+                elif named is not None:
+                    student_id = named["student_id"]
+                    suffix = side_suffix(named["side"])
+                    status = "accepted_filename"
+                elif has_label(ocr_text):
+                    # a front page whose ID could not be read: later
+                    # unlabeled pages must not attach to an earlier student
+                    previous_student = None
+                elif previous_student is not None:
+                    # no printed label: back side (or later page) of
+                    # the preceding front page's composition
+                    student_id = previous_student
+                    suffix = "_Back"
+                    status = "accepted_back"
+
+                # group pages by student ID, instrument, and side
+                if student_id is not None:
+                    grouped[(student_id, instrument, suffix)].append(
                         (pdf_path, page_index)
                     )
                     relative_output = (
-                        Path("students") / f"{student_id}_{instrument}.pdf"
+                        Path("students")
+                        / f"{student_id}_{instrument}{suffix}.pdf"
                     )
                 else:
                     # create review PDF for pages needing manual review
@@ -235,8 +305,30 @@ def prepare_student_pdfs(
                     }
                 )
 
+    # Combined "ALL Students" scans repeat pages that are also in the
+    # per-class scans. Where a student's front (or back) exists in a class
+    # scan, drop the combined scan's copy; keep it where it is the only one.
+    skipped = set()
+
+    for key, page_refs in grouped.items():
+        combined = [ref for ref in page_refs if is_combined_source(ref[0])]
+
+        if combined and len(combined) < len(page_refs):
+            grouped[key] = [
+                ref for ref in page_refs if not is_combined_source(ref[0])
+            ]
+            skipped.update(
+                (str(path.relative_to(input_dir)), page_index + 1)
+                for path, page_index in combined
+            )
+
+    for row in rows:
+        if (row["source_pdf"], row["source_page"]) in skipped:
+            row["status"] = "skipped_duplicate"
+            row["output_pdf"] = ""
+
     # copy original pages, keeping source-file and page order
-    for (student_id, instrument), page_refs in sorted(grouped.items()):
+    for (student_id, instrument, suffix), page_refs in sorted(grouped.items()):
         with pymupdf.open() as student_pdf:
             refs_by_source = defaultdict(list)
 
@@ -256,7 +348,7 @@ def prepare_student_pdfs(
 
             # save combined student PDF to output folder
             student_pdf.save(
-                students_dir / f"{student_id}_{instrument}.pdf"
+                students_dir / f"{student_id}_{instrument}{suffix}.pdf"
             )
 
     # write manifest CSV file with page info
@@ -267,10 +359,15 @@ def prepare_student_pdfs(
         writer.writeheader()
         writer.writerows(rows)
 
-    review_count = sum(row["status"] != "accepted" for row in rows)
+    review_count = sum(
+        row["status"].startswith("review") for row in rows
+    )
+    print(f"Duplicate pages skipped from combined scans: {len(skipped)}")
+    back_count = sum(row["status"] == "accepted_back" for row in rows)
 
     print(f"Pages processed: {len(rows)}")
     print(f"Student/instrument PDFs created: {len(grouped)}")
+    print(f"Unlabeled pages assigned as backs: {back_count}")
     print(f"Pages requiring review: {review_count}")
     print(f"Manifest: {manifest_path}")
 
