@@ -46,6 +46,35 @@ def test_parse_filename_rejects_unexpected_names(filename):
     assert parse_filename(filename) is None
 
 
+@pytest.mark.parametrize(
+    ("filename", "side"),
+    [
+        ("102220_WIAT Front.pdf", "Front"),
+        ("102220_WIAT Back.pdf", "Back"),
+        ("102220_WIAT_Front.pdf", "Front"),
+    ],
+)
+def test_parse_filename_accepts_space_before_side(filename, side):
+    assert parse_filename(filename) == {
+        "student_id": "102220",
+        "instrument": "WIAT",
+        "side": side,
+    }
+
+
+def test_find_compositions_pairs_space_and_underscore_sides(tmp_path):
+    touch(tmp_path / "102220_WIAT Front.pdf")
+    touch(tmp_path / "102220_WIAT_Back.pdf")
+
+    compositions = find_compositions(tmp_path)
+
+    assert len(compositions) == 1
+    assert [f.name for f in compositions[0].files] == [
+        "102220_WIAT Front.pdf",
+        "102220_WIAT_Back.pdf",
+    ]
+
+
 def test_parse_filename_uses_only_the_file_name():
     parsed = parse_filename(Path("G2 cohort_Grade 2/TEWL/101007_TEWL.pdf"))
 
@@ -138,3 +167,43 @@ def test_sha256_file_matches_known_digest(tmp_path):
     assert sha256_file(path) == (
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     )
+
+
+# numbered pages (e.g. 102153_Beaver_1.pdf, 102153_Beaver_2.pdf)
+
+
+@pytest.mark.parametrize(("filename", "side"), [("102153_Beaver_1.pdf", "1"), ("102153_Beaver_2.pdf", "2")])
+def test_parse_filename_accepts_page_numbers(filename, side):
+    assert parse_filename(filename) == {
+        "student_id": "102153",
+        "instrument": "BEAVER",
+        "side": side,
+    }
+
+
+def test_front_before_back_sorts_page_numbers_numerically():
+    files = [Path(f"102153_Beaver_{n}.pdf") for n in (10, 2, 1)]
+
+    assert [f.name for f in sorted(files, key=front_before_back)] == [
+        "102153_Beaver_1.pdf",
+        "102153_Beaver_2.pdf",
+        "102153_Beaver_10.pdf",
+    ]
+
+
+def test_find_compositions_groups_numbered_pages(tmp_path):
+    touch(tmp_path / "Beaver" / "102153_Beaver_2.pdf")
+    touch(tmp_path / "Beaver" / "102153_Beaver_1.pdf")
+
+    compositions = find_compositions(tmp_path)
+
+    assert len(compositions) == 1
+    assert (compositions[0].student_id, compositions[0].instrument) == ("102153", "BEAVER")
+    assert [f.name for f in compositions[0].files] == [
+        "102153_Beaver_1.pdf",
+        "102153_Beaver_2.pdf",
+    ]
+
+
+def test_tester_translation_is_still_skipped():
+    assert parse_filename("103027_TEWL_tester_translation.pdf") is None

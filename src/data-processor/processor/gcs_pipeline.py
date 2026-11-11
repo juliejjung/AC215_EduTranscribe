@@ -217,6 +217,7 @@ def main() -> None:
             output_dir=local_output_dir,
             student_data_path=local_metadata_path,
             source_uri_prefix=input_uri,
+            output_uri_prefix=output_uri,
         )
 
         # upload processed output files from local directory to GCS

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pandas as pd
 
@@ -223,13 +225,124 @@ def run_pipeline(
 # input_dir - parent directory containing cohort folders
 # output_dir - directory for processed PDFs, images, reports
 # student_data_path - path to Excel file with student data
-# source_uri_prefix - optional prefix for source file URIs in manifest
+# source_uri_prefix - optional URI that input_dir corresponds to
+#   (e.g. gs://raw-bucket/), used for source file URIs in the manifest
+# Pick which configured cohorts to run
+# names - cohort names to run, or None for all of them
+# return - list of cohort configs in COHORTS order
+def select_cohorts(names: list[str] | None) -> list[dict]:
+    if not names:
+        return list(COHORTS)
+
+    known = {cohort["name"] for cohort in COHORTS}
+    unknown = sorted(set(names) - known)
+
+    if unknown:
+        raise ValueError(
+            f"Unknown cohort(s): {unknown}. "
+            f"Choose from: {sorted(known)}"
+        )
+
+    return [cohort for cohort in COHORTS if cohort["name"] in names]
+
+
+# Run directory each cohort's rows in a combined manifest came from
+# manifest - combined manifest with cohort and rendered_page_paths
+# return - dict mapping cohort name to its runs/<run> directory
+def cohort_run_directories(manifest: pd.DataFrame) -> dict[str, str]:
+    directories = {}
+
+    for cohort_name, rows in manifest.groupby("cohort"):
+        first_path = json.loads(rows["rendered_page_paths"].iloc[0])[0]
+        directories[str(cohort_name)] = "/".join(
+            Path(first_path).parts[:2]
+        )
+
+    return directories
+
+
+# Delete a directory tree, treating entries that vanish mid-delete as gone
+# (Cloud Storage FUSE directories are implicit, so a folder disappears as
+# soon as its last object is deleted and the final rmdir finds nothing)
+def remove_tree(path: Path) -> None:
+    def ignore_missing(function, failed_path, error):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    shutil.rmtree(path, onexc=ignore_missing)
+
+
+# marker file written into each run directory when the run starts
+STARTED_MARKER = "_started.json"
+
+
+# Delete per-cohort run output that the combined manifest no longer uses
+# output_dir - pipeline output directory containing runs/
+# keep - (cohort name, "runs/<run>") pairs still referenced
+# current_run - this run's directory (never deleted)
+# min_age - unreferenced runs started more recently than this are left
+#   alone, since they may still be in progress (runs without a marker
+#   predate markers and are treated as old)
+# return - list of deleted paths relative to output_dir
+def prune_run_directories(
+    output_dir: Path,
+    keep: set[tuple[str, str]],
+    current_run: Path,
+    min_age: timedelta = timedelta(hours=6),
+) -> list[str]:
+    runs_dir = output_dir / "runs"
+    removed = []
+
+    if not runs_dir.is_dir():
+        return removed
+
+    now = datetime.now(timezone.utc)
+
+    for run in sorted(runs_dir.iterdir()):
+        if not run.is_dir() or run.resolve() == current_run.resolve():
+            continue
+
+        run_key = f"runs/{run.name}"
+        referenced = {cohort for cohort, directory in keep if directory == run_key}
+        marker = run / STARTED_MARKER
+
+        if not referenced and marker.is_file():
+            started = datetime.fromisoformat(
+                json.loads(marker.read_text(encoding="utf-8"))["started_at"]
+            )
+
+            if now - started < min_age:
+                continue
+
+        # remove cohort folders nothing points to
+        for cohort_dir in sorted(run.iterdir()):
+            if cohort_dir.is_dir() and cohort_dir.name not in referenced:
+                remove_tree(cohort_dir)
+                removed.append(cohort_dir.relative_to(output_dir).as_posix())
+
+        # remove the run itself once no cohort in it is referenced
+        if not referenced:
+            remove_tree(run)
+            removed.append(run.relative_to(output_dir).as_posix())
+
+    return removed
+
+
+# output_uri_prefix - optional URI that output_dir corresponds to
+#   (e.g. gs://processed-bucket/), used for prepared PDFs' source URIs
+# prune_runs - delete run output not referenced by the new manifest
+# cohorts - optional cohort names to run; the other cohorts' rows are kept
+#   from the existing combined manifest in output_dir/reports
 def run_all_cohorts(
     input_dir: Path,
     output_dir: Path,
     student_data_path: Path,
     source_uri_prefix: str | None = None,
+    output_uri_prefix: str | None = None,
+    cohorts: list[str] | None = None,
+    prune_runs: bool = False,
 ) -> None:
+    selected = select_cohorts(cohorts)
     input_dir = input_dir.resolve()
     output_dir = output_dir.resolve()
     student_data_path = (
@@ -242,7 +355,7 @@ def run_all_cohorts(
         )
 
     # validate cohort folders before processing
-    for cohort in COHORTS:
+    for cohort in selected:
         cohort_input = (
             input_dir / cohort["folder"]
         )
@@ -281,10 +394,18 @@ def run_all_cohorts(
         )
     )
 
+    # record start time so pruning never deletes a run that is in progress
+    (run_dir / STARTED_MARKER).write_text(
+        json.dumps(
+            {"started_at": datetime.now(timezone.utc).isoformat()}
+        ),
+        encoding="utf-8",
+    )
+
     manifests = []
 
     # process each cohort and generate combined manifest
-    for cohort in COHORTS:
+    for cohort in selected:
         cohort_name = cohort["name"]
         cohort_input = (
             input_dir / cohort["folder"]
@@ -322,10 +443,19 @@ def run_all_cohorts(
                 prepared_dir / "students"
             )
 
-            # These are newly generated local PDFs,
-            # so do not claim they are directly under
-            # the original GCS prefix.
-            cohort_source_uri = None
+            # These are newly generated PDFs under output_dir, so their
+            # URIs live under the output prefix (where they are published),
+            # not the original input prefix.
+            if output_uri_prefix is not None:
+                students_relative = (
+                    composition_input.relative_to(output_dir).as_posix()
+                )
+                cohort_source_uri = (
+                    f"{output_uri_prefix.rstrip('/')}/"
+                    f"{students_relative}"
+                )
+            else:
+                cohort_source_uri = None
 
         else:
             composition_input = cohort_input
@@ -415,8 +545,35 @@ def run_all_cohorts(
         ignore_index=True,
     )
 
-    # Publish the combined manifest only after every cohort finishes successfully
     report_dir = output_dir / "reports"
+
+    # When only some cohorts were rerun, keep the other cohorts' rows from
+    # the previous combined manifest (their files stay in older runs/ dirs).
+    existing_manifest_path = report_dir / "agent_input_manifest.csv"
+
+    if len(selected) < len(COHORTS):
+        if existing_manifest_path.is_file():
+            previous = pd.read_csv(
+                existing_manifest_path,
+                dtype={"student_id": "string"},
+            )
+            kept = previous[
+                ~previous["cohort"].isin(
+                    [cohort["name"] for cohort in selected]
+                )
+            ]
+            combined = pd.concat(
+                [kept, combined],
+                ignore_index=True,
+            )
+        else:
+            print(
+                "WARNING: no existing combined manifest; it will only "
+                "contain the cohorts run now.",
+                flush=True,
+            )
+
+    # Publish the combined manifest only after every cohort finishes successfully
     report_dir.mkdir(
         parents=True,
         exist_ok=True,
@@ -442,6 +599,13 @@ def run_all_cohorts(
     quality_report = {
         "run_directory": str(
             run_dir.relative_to(output_dir)
+        ),
+        "cohorts_run": [
+            cohort["name"] for cohort in selected
+        ],
+        # differs from run_directory for cohorts kept from earlier runs
+        "cohort_run_directories": cohort_run_directories(
+            combined
         ),
         "number_of_compositions": len(
             combined
@@ -493,6 +657,19 @@ def run_all_cohorts(
         f"Combined manifest: {manifest_path}"
     )
 
+    # delete run output no longer referenced by the combined manifest
+    if prune_runs:
+        removed = prune_run_directories(
+            output_dir=output_dir,
+            keep=set(
+                quality_report["cohort_run_directories"].items()
+            ),
+            current_run=run_dir,
+        )
+
+        for path in removed:
+            print(f"Pruned unreferenced run output: {path}", flush=True)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -527,6 +704,47 @@ def main() -> None:
         ),
     )
 
+    parser.add_argument(
+        "--input-uri",
+        default=None,
+        help=(
+            "URI that --input corresponds to, e.g. gs://raw-bucket/ "
+            "when --input is a Cloud Storage FUSE mount. Used for "
+            "source file URIs in the manifest."
+        ),
+    )
+
+    parser.add_argument(
+        "--output-uri",
+        default=None,
+        help=(
+            "URI that --output corresponds to, e.g. "
+            "gs://processed-bucket/. Used for the source URIs of "
+            "prepared (split) student PDFs."
+        ),
+    )
+
+    parser.add_argument(
+        "--cohort",
+        dest="cohorts",
+        action="append",
+        choices=[cohort["name"] for cohort in COHORTS],
+        default=None,
+        help=(
+            "Only run this cohort (repeatable). Other cohorts' rows are "
+            "kept from the existing combined manifest. Default: all."
+        ),
+    )
+
+    parser.add_argument(
+        "--prune-runs",
+        action="store_true",
+        help=(
+            "After a successful run, delete runs/ output that the "
+            "combined manifest no longer references."
+        ),
+    )
+
     args = parser.parse_args()
 
     run_all_cohorts(
@@ -535,6 +753,10 @@ def main() -> None:
         student_data_path=(
             args.student_data
         ),
+        source_uri_prefix=args.input_uri,
+        output_uri_prefix=args.output_uri,
+        cohorts=args.cohorts,
+        prune_runs=args.prune_runs,
     )
 
 
