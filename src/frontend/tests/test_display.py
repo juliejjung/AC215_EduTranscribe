@@ -43,3 +43,18 @@ def test_thumbnail_data_uri():
 
     assert uri.startswith("data:image/png;base64,")
     assert len(uri) < len(image)
+
+
+def test_additional_instruments_are_supported():
+    from core.schemas import Instrument, Submission
+
+    for instrument in ("ONEDAY", "PETS"):
+        submission = Submission(
+            record_id=f"synthetic_{instrument}",
+            student_id="synthetic",
+            instrument=instrument,
+            num_pages=1,
+            ai_status="pending",
+        )
+
+        assert submission.instrument == Instrument(instrument)
