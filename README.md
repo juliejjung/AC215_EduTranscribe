@@ -34,16 +34,23 @@ Run `uv run pytest -q` from `src/backend`, `src/frontend`, or `src/ocr-agent`. F
 
 ## Cloud Deployment and Monitoring
 
-**TF demo URL and access instructions**  
-<!-- TODO(ms3): Add the deployed Streamlit URL and verified sign-in instructions for teaching staff. -->
+**TF demo URL and access instructions**
 
-In the demo, open a matched submission from **Class Dashboard**, start OCR in **Writing Review**, compare both outputs with the handwriting, and save a review. Reopen the submission to check that the teacher's edits persist.
+**Demo:** https://ac215-frontend-1066449046945.us-east1.run.app
 
-| Service | Docker build context | Runtime configuration |
-| --- | --- | --- |
-| Streamlit | `src/frontend` | Port 8501. Set `API_BASE_URL` and `API_AUTH_MODE=google` for a private backend. |
-| FastAPI | `src/backend` | Uses Cloud Run's `PORT`. Set `DATA_OUTPUT_DIR`, `OCR_SERVICE_URL`, and `OCR_AUTH_AUDIENCE`. Set `INSTANCE_UNIX_SOCKET`, `DB_USER`, and `DB_NAME` for Cloud SQL, and inject `DB_PASSWORD` from Secret Manager. |
-| OCR agent | Repository root with `src/ocr-agent/Dockerfile` | Port 8001. Set `OCR_MODE=live`, `OCR_MODEL=gpt-6.1-terra`, and inject `OPENAI_API_KEY` from Secret Manager. |
+The EduTranscribe demo is deployed on Google Cloud Run and protected by Google Cloud Identity-Aware Proxy (IAP).
+
+To access the demo:
+
+1. Open the URL above in a browser.
+2. Sign in using the Google account authorized for access to the application.
+3. The **Class Dashboard** will display the available writing samples.
+4. Select a completed submission to open **Writing Review**, inspect the handwriting and OCR transcription, and view the teacher-review interface.
+5. For an authorized review, save the teacher's corrections and reopen the submission to verify that they persist.
+
+If you receive a **"You don't have access"** error, verify you're using the Google account granted IAP access. Contact the project team if additional access is needed.
+
+**Note:** The demo uses restricted student writing data. Access is limited to authorized project members and teaching staff. No local installation or Cloud SDK is required.
 
 <!-- TODO(ms3): Confirm the deployed frontend service name, backend data mount, and active service revisions. -->
 
