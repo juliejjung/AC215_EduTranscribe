@@ -57,8 +57,7 @@ def load_student_data(path: Path) -> pd.DataFrame:
         dtype={"ST_ID": "string"},
     )
 
-    data = data[data["grade"] == "G2"].copy()
-
+    # grade/cohort filtering is done per cohort in attach_student_data
     missing_columns = REQUIRED_COLUMNS - set(data.columns)
 
     # if any required columns are missing, raise error
@@ -87,14 +86,35 @@ def load_student_data(path: Path) -> pd.DataFrame:
 # Match each processed composition to student data
 # records - list of dicts with student ID and instrument
 # student_data_path - path to Excel file with student data
+# grade_filter - optional filter for student grade
+# cohort_filter - optional filter for student cohort
 # return - list of dicts with necessary student data
 def attach_student_data(
     records: list[dict],
     student_data_path: Path,
+    grade_filter: str | None = None,
+    cohort_filter: str | None = None,
 ) -> list[dict]:
     student_data = load_student_data(
         student_data_path
     )
+
+    # apply optional filters for grade and cohort if provided
+    if grade_filter is not None:
+        student_data = student_data[
+            student_data["grade"]
+            .astype("string")
+            .str.strip()
+            .eq(str(grade_filter))
+        ]
+
+    if cohort_filter is not None:
+        student_data = student_data[
+            student_data["cohort"]
+            .astype("string")
+            .str.strip()
+            .eq(str(cohort_filter))
+        ]
 
     enriched_records = []
 

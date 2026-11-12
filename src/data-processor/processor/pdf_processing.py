@@ -4,11 +4,15 @@ from dataclasses import dataclass
 from pathlib import Path
 import pymupdf
 
+from shared.image_preprocessing import preprocess_image_bytes
+
 # Regex pattern to match PDF filenames
 FILENAME_PATTERN = re.compile(
     r"^(?P<student_id>\d+)_"
-    r"(?P<instrument>TEWL|Beaver|WIAT)"
-    r"(?:_(?P<side>Front|Back))?"
+    r"(?P<instrument>TEWL|Beaver|WIAT|OneDay|Pets)"
+    # side may be separated by "_" or " " (e.g. "102220_WIAT Front.pdf");
+    # a page number is also accepted (e.g. "102153_Beaver_2.pdf")
+    r"(?:[_ ](?P<side>Front|Back|\d+))?"
     r"\.pdf$",
     flags=re.IGNORECASE,
 )
@@ -43,7 +47,7 @@ def parse_filename(path: Path | str) -> dict | None:
 
 # Sort front files before back files
 # path - PDF file path
-# return - tuple with 0 for front, 1 for back, and filename
+# return - tuple with 0 for front, 1 for back, 1 + n for page n, and filename
 def front_before_back(path: Path) -> tuple[int, str]:
     parsed = parse_filename(path)
 
@@ -52,7 +56,10 @@ def front_before_back(path: Path) -> tuple[int, str]:
 
     side = parsed["side"]
 
-    if side is None or side.lower() == "front":
+    # page numbers sort numerically (_1, _2, ..., _10), after front/back
+    if side is not None and side.isdigit():
+        order = 1 + int(side)
+    elif side is None or side.lower() == "front":
         order = 0
     else:
         order = 1
@@ -115,11 +122,14 @@ def find_compositions(input_dir: Path) -> list[Composition]:
 # composition - Composition object containing student ID, instrument, PDF files
 # output_dir - directory to save rendered PNG files
 # dpi - resolution of rendered PNG files
+# source_bytes - optional contents of composition.files, already read
+#   (avoids reading each PDF again, which is slow on mounted buckets)
 # return - list of Paths to rendered PNG files
 def render_composition(
     composition: Composition,
     output_dir: Path,
     dpi: int = 200,
+    source_bytes: list[bytes] | None = None,
 ) -> list[Path]:
     """Render every PDF page into PNG files."""
 
@@ -140,13 +150,15 @@ def render_composition(
         exist_ok=True,
     )
 
+    if source_bytes is None:
+        source_bytes = [path.read_bytes() for path in composition.files]
+
     output_paths = []
     page_number = 1
 
-    # iterate through each PDF file in composition and render each page to PNF
-    for pdf_path in composition.files:
-        # open PDF file
-        with pymupdf.open(pdf_path) as document:
+    # render each page in memory, normalize it, and write the PNG once
+    for data in source_bytes:
+        with pymupdf.open(stream=data, filetype="pdf") as document:
             for page in document:
                 output_path = (
                     record_output_dir
@@ -154,16 +166,16 @@ def render_composition(
                     f"{page_number:03d}.png"
                 )
 
-                # render page to pixmap with specified dpi
                 pixmap = page.get_pixmap(
                     dpi=dpi,
                     alpha=False,
                 )
 
-                # save pixmap to output path
-                pixmap.save(str(output_path))
+                processed_bytes, _ = preprocess_image_bytes(
+                    pixmap.tobytes("png")
+                )
+                output_path.write_bytes(processed_bytes)
 
-                # append output path to list and increase page number
                 output_paths.append(output_path)
                 page_number += 1
 
