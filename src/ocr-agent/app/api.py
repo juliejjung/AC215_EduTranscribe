@@ -5,7 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 
 from app.ocr_agent import transcribe_composition
 
@@ -82,7 +82,8 @@ async def transcribe(file: UploadFile = File(...)):
 
 @app.post("/transcribe-composition")
 async def transcribe_composition_endpoint(
-    files: list[UploadFile] = File(...)
+    files: list[UploadFile] = File(...),
+    retrieved_context: str | None = Form(None),
 ):
     """Transcribe all pages of one student composition."""
 
@@ -111,7 +112,10 @@ async def transcribe_composition_endpoint(
             image_paths.append(image_path)
 
         try:
-            result = transcribe_composition(image_paths)
+            result = transcribe_composition(
+                image_paths,
+                retrieved_context=retrieved_context,
+            )
         except Exception as exc:
             raise HTTPException(
                 502, "OCR inference failed"
