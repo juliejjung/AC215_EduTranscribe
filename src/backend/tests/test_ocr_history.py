@@ -382,3 +382,87 @@ def test_run_review_api(client_and_record, monkeypatch):
     run = database.get_ocr_run(run_id)
     assert run["verbatim"] == "I lik my dog"
 
+
+
+def test_teacher_edit_reaches_next_ocr_request(
+    client_and_record,
+    monkeypatch,
+):
+    """Correction from synthetic A reaches OCR for synthetic B."""
+
+    client, record_a = client_and_record
+
+    record_b = {
+        **record_a,
+        "record_id": "synthetic-002",
+        "student_id": "synthetic-student-002",
+    }
+
+    records = {
+        record_a["record_id"]: record_a,
+        record_b["record_id"]: record_b,
+    }
+
+    def fake_get_record(record_id):
+        if record_id not in records:
+            raise HTTPException(404, "Record not found")
+        return records[record_id]
+
+    monkeypatch.setattr(main, "get_record", fake_get_record)
+    monkeypatch.setenv("ENABLE_OCR_RETRIEVAL", "true")
+
+    captured_contexts = []
+
+    async def fake_composition_ocr(images, retrieved_context=None):
+        captured_contexts.append(retrieved_context)
+
+        return {
+            "verbatim": "I lik my dog",
+            "adult_readable": "I like my dog",
+            "needs_review": True,
+            "is_mock": False,
+        }
+
+    monkeypatch.setattr(
+        main,
+        "call_composition_ocr",
+        fake_composition_ocr,
+    )
+
+    # Transcribe synthetic A.
+    response_a = client.post(
+        "/documents/synthetic-001/transcribe"
+    )
+    assert response_a.status_code == 200
+    assert captured_contexts[0] is None
+
+    # Save teacher correction through the regular review endpoint.
+    review_response = client.post(
+        "/submissions/synthetic-001/review",
+        json={
+            "transcription": "I like my dog",
+            "interpretation": "I like my dog",
+            "notes": "Corrected spelling",
+            "flagged": False,
+        },
+    )
+    assert review_response.status_code == 200
+
+    # Transcribe synthetic B.
+    response_b = client.post(
+        "/documents/synthetic-002/transcribe"
+    )
+    assert response_b.status_code == 200
+
+    # B must receive A's correction.
+    assert len(captured_contexts) == 2
+    assert captured_contexts[1] is not None
+
+    context = json.loads(captured_contexts[1])
+
+    assert context == [
+        {
+            "original_ocr": "I lik my dog",
+            "teacher_correction": "I like my dog",
+        }
+    ]
