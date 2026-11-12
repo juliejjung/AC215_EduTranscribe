@@ -196,7 +196,7 @@ def test_teacher_review_preserves_ai_prediction(
             "verbatim": "I lik my dog",
             "adult_readable": "I like my dog",
             "needs_review": True,
-            "is_mock": True,
+            "is_mock": False,
         }
     )
 
@@ -239,6 +239,40 @@ def test_teacher_review_preserves_ai_prediction(
 
     assert len(history) == 1
     assert history[0]["verbatim"] == "I lik my dog"
+    # The regular Streamlit review endpoint must also create
+    # a historical review associated with this OCR run.
+    reviews = database.get_run_reviews(history[0]["run_id"])
+
+    assert len(reviews) == 1
+    assert reviews[0]["review_status"] == "edited"
+    assert reviews[0]["teacher_transcription"] == "I like my dog"
+
+    # Retrieval must exclude the same submission.
+    same_record_context = database.get_relevant_teacher_reviews(
+        record_id=record_id,
+    )
+    assert same_record_context == []
+
+    # A different submission can retrieve this correction.
+    other_record_context = database.get_relevant_teacher_reviews(
+        record_id="synthetic-other-submission",
+    )
+
+    assert len(other_record_context) == 1
+    assert other_record_context[0]["original_text"] == "I lik my dog"
+    assert other_record_context[0]["corrected_text"] == "I like my dog"
+
+    # Verify the correction can be formatted for the OCR agent.
+    formatted = main.format_teacher_context(other_record_context)
+    context = json.loads(formatted)
+
+    assert context == [
+        {
+            "original_ocr": "I lik my dog",
+            "teacher_correction": "I like my dog",
+        }
+    ]
+
 
 
 

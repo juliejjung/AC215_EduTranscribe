@@ -210,6 +210,24 @@ def save_teacher_review(
                     "Submission has not been transcribed"
                 )
 
+            # Associate the review with the latest completed OCR run.
+            run = conn.execute(
+                text("""
+                    SELECT run_id
+                    FROM ocr_runs
+                    WHERE record_id = :record_id
+                      AND status = 'completed'
+                    ORDER BY completed_at DESC, started_at DESC, run_id DESC
+                    LIMIT 1
+                """),
+                {"record_id": record_id},
+            ).mappings().first()
+
+            if run is None:
+                raise ValueError(
+                    "No completed OCR run exists for this submission"
+                )
+
             if flagged:
                 status = "flagged"
             elif (
@@ -240,6 +258,39 @@ def save_teacher_review(
                     "notes": notes,
                     "reviewed_at": reviewed_at,
                     "record_id": record_id,
+                },
+            )
+
+            # Store a run-specific review for future OCR retrieval.
+            conn.execute(
+                text("""
+                    INSERT INTO teacher_reviews (
+                        review_id,
+                        run_id,
+                        record_id,
+                        teacher_transcription,
+                        teacher_interpretation,
+                        teacher_notes,
+                        review_status
+                    )
+                    VALUES (
+                        :review_id,
+                        :run_id,
+                        :record_id,
+                        :transcription,
+                        :interpretation,
+                        :notes,
+                        :review_status
+                    )
+                """),
+                {
+                    "review_id": str(uuid.uuid4()),
+                    "run_id": run["run_id"],
+                    "record_id": record_id,
+                    "transcription": transcription,
+                    "interpretation": interpretation,
+                    "notes": notes,
+                    "review_status": status,
                 },
             )
 
