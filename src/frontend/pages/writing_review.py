@@ -1,8 +1,8 @@
-
+import os
 import streamlit as st
-
+from core.api_client import APIClientError, HttpClient
 # local imports
-from core.api_client import APIClientError
+from core.api_client import APIClientError, HttpClient
 from core.display import (
     AI_STATUS_LABELS,
     INSTRUMENT_LABELS,
@@ -262,8 +262,42 @@ with image_col:
 
 
 # Right: AI output and teacher review
+
 with review_col:
     st.subheader("AI Output")
+
+    # Allow OCR only when explicitly enabled.
+    ocr_enabled = (
+        isinstance(client, HttpClient)
+        and os.getenv("ENABLE_OCR_ACTION", "false").lower() == "true"
+    )
+
+    if ocr_enabled and submission.ai_status != AIStatus.COMPLETED:
+        if st.button(
+            "Run OCR",
+            type="primary",
+            key=f"run_ocr_{record_id}",
+        ):
+            try:
+                with st.spinner("Transcribing handwriting..."):
+                    client.transcribe_document(record_id)
+
+                # Clear old review fields before refreshing.
+                for field in FIELDS:
+                    st.session_state.pop(field_key(field), None)
+
+                st.rerun()
+
+            except APIClientError as exc:
+                st.error(f"OCR transcription failed. {exc}")
+
+    if submission.ai_status != AIStatus.COMPLETED:
+        st.info(
+            "AI output is not available yet for this writing sample "
+            f"({AI_STATUS_LABELS[submission.ai_status]})."
+        )
+        st.stop()
+
 
     if submission.ai_status != AIStatus.COMPLETED:
         st.info(

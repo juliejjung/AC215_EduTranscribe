@@ -88,13 +88,12 @@ def test_transcription_preview(monkeypatch):
 
 
 # Test that every row has a handwriting thumbnail image
-def test_thumbnails(monkeypatch):
+
+def test_thumbnails_disabled_for_dashboard_performance(monkeypatch):
     table = dashboard_table(run_app(monkeypatch))
 
-    assert all(
-        uri.startswith("data:image/png;base64,")
-        for uri in table["Handwriting"]
-    )
+    assert not table.empty
+    assert table["Handwriting"].isna().all()
 
 
 # Test that the dashboard shows the sidebar link

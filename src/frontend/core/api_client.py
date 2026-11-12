@@ -44,7 +44,7 @@ class HttpClient:
     def __init__(
         self,
         base_url: str,
-        timeout: float = 10.0,
+        timeout: float = 60.0,
         auth_mode: str = "none",
     ) -> None:
         self.base_url = base_url.rstrip("/")
@@ -111,13 +111,14 @@ class HttpClient:
         headers.update(self._auth_headers())
 
         try:
+            request_timeout = kwargs.pop("timeout", self.timeout)
             response = requests.request(
                 method,
                 f"{self.base_url}{path}",
-                timeout=self.timeout,
+                timeout=request_timeout,
                 headers=headers,
                 **kwargs,
-            )
+)
 
             response.raise_for_status()
 
@@ -256,6 +257,25 @@ class HttpClient:
             )
 
         return response.content
+
+    def transcribe_document(self, record_id: str) -> dict:
+        """Trigger OCR for a processed writing composition."""
+
+        response = self._request(
+            "POST",
+            f"/documents/{record_id}/transcribe",
+            timeout=180,
+        )
+
+        try:
+            result = response.json()
+            if not isinstance(result, dict) or not result.get("saved"):
+                raise ValueError("OCR result was not saved")
+            return result
+        except ValueError as exc:
+            raise APIClientError(
+                "The OCR result could not be verified."
+            ) from exc
 
     def submit_review(
         self,

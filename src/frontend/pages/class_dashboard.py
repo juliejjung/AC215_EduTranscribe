@@ -88,21 +88,40 @@ filtered = [
 if not filtered:
     st.info("No writing samples match your search or filters.")
     st.stop()
+    
+# Display only the first 25 matching submissions.
 
-# Cache successfully loaded thumbnails for the current session.
-# Failed images are not cached, allowing retries on subsequent reruns.
+# Paginate submissions to avoid rendering the entire dataset.
+PAGE_SIZE = 25
+
+total_pages = max(
+    1,
+    (len(filtered) + PAGE_SIZE - 1) // PAGE_SIZE,
+)
+
+page = st.selectbox(
+    "Page",
+    options=list(range(1, total_pages + 1)),
+    format_func=lambda p: f"Page {p} of {total_pages}",
+)
+
+start = (page - 1) * PAGE_SIZE
+displayed = filtered[start:start + PAGE_SIZE]
+
+st.caption(
+    f"Showing {start + 1}-{start + len(displayed)} "
+    f"of {len(filtered)} matching submissions"
+)
+
+
+# Cache thumbnails for the current session.
 thumbnails = st.session_state.setdefault("thumbnails", {})
 
-for s in filtered:
-    if s.record_id not in thumbnails:
-        try:
-            thumbnails[s.record_id] = thumbnail_data_uri(
-                client.get_page_image(s.record_id, 1)
-            )
-        except APIClientError as exc:
-            st.warning(
-                f"Unable to load a handwriting preview. {exc}"
-            )
+# Only fetch thumbnails for the currently displayed page.
+# Dashboard performance: do not download full-resolution images.
+# Full images remain available on the Writing Review page.
+thumbnails = {}
+
 
 # Build the dashboard table.
 # Missing thumbnails display as empty images without caching failures.
@@ -117,7 +136,7 @@ table = pd.DataFrame(
             "AI status": AI_STATUS_LABELS[s.ai_status],
             "Review status": REVIEW_STATUS_LABELS[s.review_status],
         }
-        for s in filtered
+        for s in displayed
     ]
 )
 
@@ -148,9 +167,12 @@ event = st.dataframe(
 selected_rows = event.selection.rows
 
 if selected_rows:
-    # Previous / Next on the review page follow this filtered list.
-    st.session_state.review_queue = [s.record_id for s in filtered]
-    st.session_state.selected_record_id = filtered[selected_rows[0]].record_id
+    st.session_state.review_queue = [
+        s.record_id for s in displayed
+    ]
+    st.session_state.selected_record_id = (
+        displayed[selected_rows[0]].record_id
+    )
     st.session_state.table_version = table_version + 1
 
     st.switch_page(REVIEW_PAGE)

@@ -236,3 +236,37 @@ def test_google_auth_failure_is_handled():
             client._get("/submissions")
 
     mock_request.assert_not_called()
+
+def test_transcribe_document_calls_backend(monkeypatch):
+    from unittest.mock import Mock
+    from core.api_client import HttpClient
+
+    client = HttpClient("https://synthetic-backend.example")
+
+    mock_response = Mock()
+    mock_response.json.return_value = {
+        "record_id": "synthetic_BEAVER",
+        "run_id": "synthetic-run",
+        "ocr_result": {
+            "verbatim": "I like my dog",
+            "adult_readable": "I like my dog",
+        },
+        "saved": True,
+    }
+
+    captured = {}
+
+    def fake_request(method, path, **kwargs):
+        captured["method"] = method
+        captured["path"] = path
+        captured["timeout"] = kwargs.get("timeout")
+        return mock_response
+
+    monkeypatch.setattr(client, "_request", fake_request)
+
+    result = client.transcribe_document("synthetic_BEAVER")
+
+    assert captured["method"] == "POST"
+    assert captured["path"] == "/documents/synthetic_BEAVER/transcribe"
+    assert captured["timeout"] == 180
+    assert result["saved"] is True
