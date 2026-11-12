@@ -28,7 +28,9 @@ With Docker Compose installed, create a root `.env` with `PRIVATE_OUTPUT_DIR=/ab
 docker compose up -d --build
 ```
 
-Open [Streamlit](http://127.0.0.1:8501) or the [FastAPI documentation](http://127.0.0.1:8000/docs). Local Compose uses mock OCR and SQLite. From each component directory under `src/` (`backend`, `frontend`, `ocr-agent`, and `data-processor`), run `uv run pytest -q` to run its tests.
+Open [Streamlit](http://127.0.0.1:8501) or the [FastAPI documentation](http://127.0.0.1:8000/docs). Local Compose uses mock OCR and SQLite.
+
+Run `uv run pytest -q` from `src/backend`, `src/frontend`, or `src/ocr-agent`. For preprocessing tests, run `PYTHONPATH=.. uv run pytest -q` from `src/data-processor`.
 
 ## Cloud Deployment and Monitoring
 
