@@ -5,10 +5,13 @@ from pydantic import BaseModel
 
 
 # Writing task types, matching the instrument keys from the data processor
+
 class Instrument(str, Enum):
     BEAVER = "BEAVER"
     TEWL = "TEWL"
     WIAT = "WIAT"
+    ONEDAY = "ONEDAY"
+    PETS = "PETS"
 
 
 # Status of the AI transcription/interpretation step

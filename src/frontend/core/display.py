@@ -11,6 +11,8 @@ INSTRUMENT_LABELS = {
     Instrument.BEAVER: "Beaver",
     Instrument.TEWL: "TEWL",
     Instrument.WIAT: "WIAT",
+    Instrument.ONEDAY: "One Day",
+    Instrument.PETS: "Pets",
 }
 
 AI_STATUS_LABELS = {

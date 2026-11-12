@@ -1,6 +1,8 @@
+import os
 import streamlit as st
-
+from core.api_client import APIClientError, HttpClient
 # local imports
+from core.api_client import APIClientError, HttpClient
 from core.display import (
     AI_STATUS_LABELS,
     INSTRUMENT_LABELS,
@@ -9,12 +11,12 @@ from core.display import (
 from core.navigation import DASHBOARD_PAGE
 from core.schemas import AIStatus, ReviewStatus, Submission, TeacherReview
 
-# editable review fields (also the TeacherReview field names)
+# Editable review fields (also the TeacherReview field names)
 FIELDS = ("transcription", "interpretation", "notes", "flagged")
 
 client = st.session_state.client
 
-# the writing sample is chosen on the Class Dashboard
+# The writing sample is chosen on the Class Dashboard
 record_id = st.session_state.get("selected_record_id")
 
 if record_id is None:
@@ -24,25 +26,42 @@ if record_id is None:
     st.info("Select a writing sample on the Class Dashboard to review it.")
     st.stop()
 
-submission = client.get_submission(record_id)
 
-# Previous / Next follow the dashboard list this sample was opened from
+# Load submission with API error handling
+try:
+    submission = client.get_submission(record_id)
+except APIClientError as exc:
+    st.error(f"Unable to load writing sample. {exc}")
+    if st.button("← Back to Dashboard", key="load_error_back"):
+        st.switch_page(DASHBOARD_PAGE)
+    st.stop()
+
+
+# Previous / Next follow the dashboard list
 queue = st.session_state.get("review_queue") or []
 
 if record_id not in queue:
-    queue = [s.record_id for s in client.list_submissions()]
+    try:
+        queue = [s.record_id for s in client.list_submissions()]
+    except APIClientError as exc:
+        st.error(f"Unable to load writing sample list. {exc}")
+        st.stop()
+
+if record_id not in queue:
+    st.error("This writing sample is no longer available in the list.")
+    st.stop()
 
 position = queue.index(record_id)
 prev_id = queue[position - 1] if position > 0 else None
 next_id = queue[position + 1] if position < len(queue) - 1 else None
 
 
-# widget keys include the record_id so each sample keeps its own edits
+# Widget keys include record_id so each sample keeps its own edits
 def field_key(field: str) -> str:
     return f"{field}_{record_id}"
 
 
-# Last saved review values, or the AI output if no review is saved yet
+# Last saved review values, or AI output if no review is saved
 def saved_values(s: Submission) -> dict:
     return {
         "transcription": (
@@ -65,24 +84,34 @@ current = {
     field: st.session_state.get(field_key(field), saved[field])
     for field in FIELDS
 }
+
 has_unsaved_changes = (
     submission.ai_status == AIStatus.COMPLETED and current != saved
 )
 
 
-# Save the current edits and show a confirmation on the next run
-def save_review() -> None:
-    updated = client.submit_review(record_id, TeacherReview(**current))
+# Save edits; return True only when the backend confirms success
+def save_review() -> bool:
+    try:
+        updated = client.submit_review(
+            record_id,
+            TeacherReview(**current),
+        )
+    except APIClientError as exc:
+        st.error(f"Review was not saved. {exc}")
+        return False
+
     st.session_state.review_saved_message = (
         f"Review saved for Student {updated.student_id} · "
         f"{INSTRUMENT_LABELS[updated.instrument]}. "
         f"Status: {REVIEW_STATUS_LABELS[updated.review_status]}"
     )
+    return True
 
 
-# Open another sample, or the dashboard if target is None
+# Open another sample, or return to Dashboard
 def go_to(target: str | None) -> None:
-    # clear this sample's widget state so a later visit shows saved values
+    # Clear widget state only when leaving the sample
     for field in FIELDS:
         st.session_state.pop(field_key(field), None)
 
@@ -93,9 +122,7 @@ def go_to(target: str | None) -> None:
     st.rerun()
 
 
-# Ask what to do with unsaved edits before leaving this sample
-# The dialog can only be closed with one of its buttons, so the teacher
-# always makes an explicit choice.
+# Ask what to do with unsaved edits before leaving
 @st.dialog("Unsaved changes", dismissible=False)
 def confirm_leave(target: str | None) -> None:
     st.write(
@@ -109,7 +136,7 @@ def confirm_leave(target: str | None) -> None:
         width="stretch",
         key="dialog_save",
     ):
-        del st.session_state.leave_request
+        st.session_state.pop("leave_request", None)
         st.session_state.pending_navigation = ("save", target)
         st.rerun()
 
@@ -118,19 +145,22 @@ def confirm_leave(target: str | None) -> None:
         width="stretch",
         key="dialog_discard",
     ):
-        del st.session_state.leave_request
+        st.session_state.pop("leave_request", None)
         st.session_state.pending_navigation = ("discard", target)
         st.rerun()
 
-    if st.button("Stay on this page", width="stretch", key="dialog_stay"):
-        del st.session_state.leave_request
+    if st.button(
+        "Stay on this page",
+        width="stretch",
+        key="dialog_stay",
+    ):
+        st.session_state.pop("leave_request", None)
         st.rerun()
 
 
 # Navigate, asking first if there are unsaved edits
 def request_navigation(target: str | None) -> None:
     if has_unsaved_changes:
-        # keep the dialog open across reruns until the teacher chooses
         st.session_state.leave_request = {
             "record_id": record_id,
             "target": target,
@@ -139,18 +169,21 @@ def request_navigation(target: str | None) -> None:
         go_to(target)
 
 
-# finish a navigation the teacher confirmed in the dialog
+# Finish navigation confirmed in the dialog
 pending = st.session_state.pop("pending_navigation", None)
 
 if pending:
     action, target = pending
 
     if action == "save":
-        save_review()
+        # Never navigate if saving fails
+        if save_review():
+            go_to(target)
+    elif action == "discard":
+        go_to(target)
 
-    go_to(target)
 
-# top bar: back, position in the list, previous / next
+# Top navigation bar
 back_col, prev_col, position_col, next_col = st.columns(
     [3, 2, 2, 2],
     vertical_alignment="center",
@@ -182,6 +215,7 @@ leave_request = st.session_state.get("leave_request")
 if leave_request and leave_request["record_id"] == record_id:
     confirm_leave(leave_request["target"])
 
+
 st.title(
     f"📝 Student {submission.student_id} · "
     f"{INSTRUMENT_LABELS[submission.instrument]}"
@@ -191,34 +225,79 @@ st.caption(
     f"Review status: {REVIEW_STATUS_LABELS[submission.review_status]}"
 )
 
-# confirmation from a review saved on the previous run
+# Show confirmation from a previously saved review
 saved_message = st.session_state.pop("review_saved_message", None)
 
 if saved_message:
     st.success(saved_message)
 
+
 image_col, review_col = st.columns(2)
 
-# left: handwriting page images
+# Left: handwriting images
 with image_col:
     st.subheader("Handwriting")
 
     if submission.num_pages == 1:
-        st.image(client.get_page_image(record_id, 1), width="stretch")
+        try:
+            image = client.get_page_image(record_id, 1)
+            st.image(image, width="stretch")
+        except APIClientError as exc:
+            st.warning(f"Unable to load handwriting image. {exc}")
+
     else:
         tabs = st.tabs(
             [f"Page {page}" for page in range(1, submission.num_pages + 1)]
         )
+
         for page, tab in enumerate(tabs, start=1):
             with tab:
-                st.image(
-                    client.get_page_image(record_id, page),
-                    width="stretch",
-                )
+                try:
+                    image = client.get_page_image(record_id, page)
+                    st.image(image, width="stretch")
+                except APIClientError as exc:
+                    st.warning(
+                        f"Unable to load page {page}. {exc}"
+                    )
 
-# right: AI output and teacher review
+
+# Right: AI output and teacher review
+
 with review_col:
     st.subheader("AI Output")
+
+    # Allow OCR only when explicitly enabled.
+    ocr_enabled = (
+        isinstance(client, HttpClient)
+        and os.getenv("ENABLE_OCR_ACTION", "false").lower() == "true"
+    )
+
+    if ocr_enabled and submission.ai_status != AIStatus.COMPLETED:
+        if st.button(
+            "Run OCR",
+            type="primary",
+            key=f"run_ocr_{record_id}",
+        ):
+            try:
+                with st.spinner("Transcribing handwriting..."):
+                    client.transcribe_document(record_id)
+
+                # Clear old review fields before refreshing.
+                for field in FIELDS:
+                    st.session_state.pop(field_key(field), None)
+
+                st.rerun()
+
+            except APIClientError as exc:
+                st.error(f"OCR transcription failed. {exc}")
+
+    if submission.ai_status != AIStatus.COMPLETED:
+        st.info(
+            "AI output is not available yet for this writing sample "
+            f"({AI_STATUS_LABELS[submission.ai_status]})."
+        )
+        st.stop()
+
 
     if submission.ai_status != AIStatus.COMPLETED:
         st.info(
@@ -233,17 +312,20 @@ with review_col:
         height=150,
         key=field_key("transcription"),
     )
+
     st.text_area(
         "Interpretation (adult-readable meaning)",
         value=saved["interpretation"],
         height=150,
         key=field_key("interpretation"),
     )
+
     st.text_area(
         "Teacher notes (optional)",
         value=saved["notes"],
         key=field_key("notes"),
     )
+
     st.checkbox(
         "Flag for follow-up",
         value=saved["flagged"],
@@ -261,8 +343,8 @@ with review_col:
         width="stretch",
         key="save_review",
     ):
-        save_review()
-        st.rerun()
+        if save_review():
+            st.rerun()
 
     if save_next_col.button(
         "Save and Next →",
@@ -270,8 +352,8 @@ with review_col:
         width="stretch",
         key="save_and_next",
     ):
-        save_review()
-        go_to(next_id)
+        if save_review():
+            go_to(next_id)
 
     if next_id is None:
         st.caption("This is the last writing sample in the list.")
