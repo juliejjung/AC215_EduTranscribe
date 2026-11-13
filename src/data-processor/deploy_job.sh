@@ -23,6 +23,10 @@ RAW_BUCKET="${RAW_BUCKET:-${PROJECT_ID}-handwriting-raw}"
 PROCESSED_BUCKET="${PROCESSED_BUCKET:-${PROJECT_ID}-handwriting-processed}"
 METADATA_FILE="${METADATA_FILE:-combined_data.xlsx}"
 
+# Identity the job runs as. It needs read access to the raw bucket and
+# write access to the processed bucket.
+SERVICE_ACCOUNT="${SERVICE_ACCOUNT:-ac215-handwriting-preprocessor@${PROJECT_ID}.iam.gserviceaccount.com}"
+
 # Both buckets are mounted with Cloud Storage FUSE, so PDFs are read on
 # demand and outputs are written straight to the processed bucket as each
 # file is closed. Memory only needs to cover rendering, not the dataset.
@@ -37,7 +41,7 @@ JOB_ARGS="--input=/mnt/raw,--output=/mnt/processed,--student-data=/mnt/raw/${MET
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-# Stage a minimal build context so data/, .env and .venv are never uploaded.
+# stage a minimal build context so data/, .env and .venv are never uploaded
 CONTEXT="$(mktemp -d)"
 trap 'rm -rf "${CONTEXT}"' EXIT
 
@@ -71,6 +75,7 @@ gcloud run jobs deploy "${JOB_NAME}" \
   --project="${PROJECT_ID}" \
   --region="${REGION}" \
   --image="${IMAGE}" \
+  --service-account="${SERVICE_ACCOUNT}" \
   --memory="${MEMORY}" \
   --cpu="${CPU}" \
   --task-timeout="${TASK_TIMEOUT}" \
