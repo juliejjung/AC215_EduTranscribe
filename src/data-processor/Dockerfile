@@ -28,6 +28,4 @@ RUN uv sync --frozen --package data-processor --no-dev
 
 # Takes --input/--output/--student-data paths: local folders with
 # docker-compose, or Cloud Storage FUSE mounts on Cloud Run (deploy_job.sh).
-# processor.gcs_pipeline (download/upload via env vars) remains available
-# by overriding the command.
 ENTRYPOINT ["uv", "run", "--no-sync", "--package", "data-processor", "python", "-m", "processor.main"]
