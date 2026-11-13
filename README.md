@@ -32,6 +32,15 @@ Open [Streamlit](http://127.0.0.1:8501) or the [FastAPI documentation](http://12
 
 Run `uv run pytest -q` from `src/backend`, `src/frontend`, or `src/ocr-agent`. For preprocessing tests, run `PYTHONPATH=.. uv run pytest -q` from `src/data-processor`.
 
+## Frontend Test Results
+
+The frontend test suite was executed successfully.
+
+**Test command:** `cd src/frontend && uv run pytest -q`
+
+**Result:** 47 tests passed in 7.39 seconds.
+
+
 ## Cloud Deployment and Monitoring
 
 **TF demo URL and access instructions**
@@ -60,6 +69,16 @@ If you receive a **"You don't have access"** error, verify you're using the Goog
 | `ac215-backend` | `src/backend/Dockerfile` | `src/backend` | Uses Cloud Run's `PORT`. Set `DATA_OUTPUT_DIR` to the processed-data mount and configure `OCR_SERVICE_URL` and `OCR_AUTH_AUDIENCE`. For Cloud SQL, set `INSTANCE_UNIX_SOCKET`, `DB_USER`, and `DB_NAME`, and inject `DB_PASSWORD` from Secret Manager. |
 | `ac215-ocr` | `src/ocr-agent/Dockerfile` | Repository root (`.`) | Port `8001`. Set `OCR_MODE=live` and `OCR_MODEL=gpt-6.1-terra`, and inject `OPENAI_API_KEY` from Secret Manager. |
 
+## Frontend Authentication
+
+The Streamlit frontend uses a dedicated Google Cloud service account to securely communicate with the private FastAPI backend.
+
+- **Frontend Service Account:** `ac215-frontend-sa@sturdy-sentry-513821-e4.iam.gserviceaccount.com`
+- **Authentication:** Google ID tokens
+- **Backend Authorization:** The frontend service account is granted the `roles/run.invoker` role on the backend Cloud Run service.
+
+This configuration allows the frontend to make authenticated requests to the backend without making the backend publicly accessible.
+
 To redeploy an existing service, run the following from the repository root with Docker and authenticated Artifact Registry access. Set `DOCKERFILE` and `BUILD_CONTEXT` for the service above, and use a new tag in `IMAGE_URI`. Verify the new revision before assigning it traffic in Cloud Run. [Cloud Run deployment guide](https://docs.cloud.google.com/run/docs/deploying)
 
 ```bash
@@ -70,6 +89,23 @@ gcloud run deploy "$SERVICE" --image "$IMAGE_URI" --no-traffic \
 ```
 
 In Google Cloud Console, open **Cloud Run → service → Logs**. Inspect HTTP status, latency, and container errors. For preprocessing, use the Cloud Run Job's **Executions** view. [Cloud Run logging guide](https://docs.cloud.google.com/run/docs/logging)
+
+## Error Monitoring and Alerting
+
+Google Cloud Logging is used to inspect application logs and troubleshoot runtime errors. Google Cloud Monitoring is configured to detect backend server errors through a log-based alert policy.
+
+**Alert policy configuration:**
+
+| Setting | Configuration |
+| --- | --- |
+| Policy name | `ac215-backend-5xx-log-alert` |
+| Monitored errors | HTTP 5xx errors, including 503 |
+| Notification channel | Email |
+| Notification frequency | Once per hour |
+| Auto-close duration | 7 days |
+
+The alert policy helps the team identify backend server errors and receive email notifications when matching errors occur.
+
 
 ## Preprocessing Workflow
 
