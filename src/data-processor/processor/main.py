@@ -426,11 +426,86 @@ def missing_content_candidates(combined: pd.DataFrame) -> pd.DataFrame:
     )[columns]
 
 
-# Write review lists for records and pages that need a person
+# Reasons a record is left out of the OCR training manifest
+# row - combined manifest row
+# review - reasons from review_reasons for this row
+# possibly_missing - True if the row is on the missing-content list
+# return - list of reason strings (empty if the record is clean and complete)
+def training_exclusion_reasons(
+    row: pd.Series,
+    review: list[str],
+    possibly_missing: bool,
+) -> list[str]:
+    reasons = list(review)
+
+    for column in ("verbatim_text", "adult_translation_text"):
+        value = row.get(column)
+
+        if not isinstance(value, str) or not value.strip():
+            reasons.append(f"missing_{column}")
+
+    if possibly_missing:
+        reasons.append("possible_missing_content")
+
+    return reasons
+
+
+# Write the OCR training manifest and the list of records left out of it
+# combined - combined manifest
+# report_dir - output_dir/reports
+# exclusions - record_id -> reasons from training_exclusion_reasons
+# return - (records kept, records excluded)
+#
+# ocr_training_manifest.csv has the same columns as the combined manifest,
+# with only records that are matched to the student data, have both the
+# verbatim and the adult translation text, have only ok pages, and have no
+# review reason or possible missing content. ocr_training_excluded.csv lists
+# every other record with its reasons.
+def write_training_manifest(
+    combined: pd.DataFrame,
+    report_dir: Path,
+    exclusions: dict[str, list[str]],
+) -> tuple[int, int]:
+    excluded = combined["record_id"].isin(
+        [record for record, reasons in exclusions.items() if reasons]
+    )
+    training = combined[~excluded]
+    excluded_rows = [
+        {
+            "cohort": row["cohort"],
+            "record_id": row["record_id"],
+            "student_id": row["student_id"],
+            "instrument": row["instrument"],
+            "reasons": ";".join(exclusions[row["record_id"]]),
+        }
+        for _, row in combined[excluded].iterrows()
+    ]
+
+    for name, frame in (
+        ("ocr_training_manifest.csv", training),
+        (
+            "ocr_training_excluded.csv",
+            pd.DataFrame(
+                excluded_rows,
+                columns=["cohort", "record_id", "student_id",
+                         "instrument", "reasons"],
+            ),
+        ),
+    ):
+        temporary = report_dir / f"{name}.tmp"
+        frame.to_csv(temporary, index=False)
+        temporary.replace(report_dir / name)
+
+    return len(training), len(excluded_rows)
+
+
+# Write review lists for records and pages that need a person, and the OCR
+# training manifest built from the same checks
 # combined - combined manifest
 # output_dir - pipeline output directory
 # report_dir - output_dir/reports
-# return - number of records needing review
+# return - counts for the quality report: records_needing_review,
+#   ocr_training_records, ocr_training_excluded
 #
 # review_records.csv has one row per manifest record with a problem.
 # review_pages.csv has every page that OCR could not assign to a student,
@@ -440,7 +515,7 @@ def write_review_report(
     combined: pd.DataFrame,
     output_dir: Path,
     report_dir: Path,
-) -> int:
+) -> dict[str, int]:
     multiple_copies = set()
     page_rows = []
 
@@ -486,9 +561,15 @@ def write_review_report(
                 )
 
     record_rows = []
+    exclusions = {}
+    missing = missing_content_candidates(combined)
+    possibly_missing = set(missing["record_id"])
 
     for _, row in combined.iterrows():
         reasons = review_reasons(row, multiple_copies)
+        exclusions[row["record_id"]] = training_exclusion_reasons(
+            row, reasons, row["record_id"] in possibly_missing
+        )
 
         if reasons:
             record_rows.append(
@@ -502,7 +583,6 @@ def write_review_report(
                 }
             )
 
-    missing = missing_content_candidates(combined)
     temporary = report_dir / "review_missing_content.csv.tmp"
     missing.to_csv(temporary, index=False)
     temporary.replace(report_dir / "review_missing_content.csv")
@@ -525,7 +605,13 @@ def write_review_report(
         pd.DataFrame(rows, columns=columns).to_csv(temporary, index=False)
         temporary.replace(report_dir / name)
 
-    return len(record_rows)
+    kept, left_out = write_training_manifest(combined, report_dir, exclusions)
+
+    return {
+        "records_needing_review": len(record_rows),
+        "ocr_training_records": kept,
+        "ocr_training_excluded": left_out,
+    }
 
 
 # marker file written into each run directory when the run starts
@@ -877,7 +963,7 @@ def run_all_cohorts(
         manifest_path
     )
 
-    review_records = write_review_report(
+    review_counts = write_review_report(
         combined=combined,
         output_dir=output_dir,
         report_dir=report_dir,
@@ -885,7 +971,7 @@ def run_all_cohorts(
 
     # generate quality report with summary stats for all cohorts
     quality_report = {
-        "records_needing_review": review_records,
+        **review_counts,
         "run_directory": str(
             run_dir.relative_to(output_dir)
         ),

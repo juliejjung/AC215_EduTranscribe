@@ -618,11 +618,11 @@ def test_write_review_report_lists_records_and_pages(tmp_path):
     report_dir = tmp_path / "reports"
     report_dir.mkdir()
 
-    count = write_review_report(combined, tmp_path, report_dir)
+    counts = write_review_report(combined, tmp_path, report_dir)
 
     records = pd.read_csv(report_dir / "review_records.csv", dtype="string")
     pages = pd.read_csv(report_dir / "review_pages.csv", dtype="string")
-    assert count == 2
+    assert counts["records_needing_review"] == 2
     assert records["reasons"].tolist() == ["multiple_class_scans", "student_data_ambiguous"]
     assert pages["review_pdf"].tolist() == [
         "runs/r1/Kindergarten_cohort_Grade_1/prepared/review/ONEDAY_source_0001_page_0002.pdf"
@@ -674,3 +674,60 @@ def test_missing_content_skips_manifests_without_ink():
     candidates = missing_content_candidates(pd.DataFrame([manifest_row()]))
 
     assert candidates.empty
+
+
+# OCR training manifest
+
+from processor.main import training_exclusion_reasons
+
+
+def test_clean_complete_record_is_kept_for_training():
+    row = manifest_row(verbatim_text="i lik dogs", adult_translation_text="I like dogs.")
+
+    assert training_exclusion_reasons(row, [], False) == []
+
+
+def test_training_exclusion_reasons():
+    row = manifest_row(verbatim_text="i lik dogs", adult_translation_text=float("nan"))
+
+    assert training_exclusion_reasons(row, ["damaged_pages:blank"], True) == [
+        "damaged_pages:blank",
+        "missing_adult_translation_text",
+        "possible_missing_content",
+    ]
+
+
+def test_write_review_report_writes_training_manifest(tmp_path):
+    report_dir = tmp_path / "reports"
+    report_dir.mkdir()
+    texts = {"verbatim_text": "i lik dogs", "adult_translation_text": "I like dogs."}
+    combined = pd.DataFrame(
+        [
+            manifest_row(record_id="clean", **texts),
+            manifest_row(record_id="damaged", page_quality='["ok", "blank"]', **texts),
+            manifest_row(record_id="no_adult", verbatim_text="i lik dogs",
+                         adult_translation_text=""),
+            manifest_row(record_id="unmatched", student_data_match_status="missing"),
+        ]
+    )
+
+    counts = write_review_report(combined, tmp_path, report_dir)
+
+    training = pd.read_csv(report_dir / "ocr_training_manifest.csv", dtype="string")
+    excluded = pd.read_csv(report_dir / "ocr_training_excluded.csv", dtype="string")
+    assert training["record_id"].tolist() == ["clean"]
+    # the training manifest keeps every manifest column
+    assert list(training.columns) == list(combined.columns)
+    assert dict(zip(excluded["record_id"], excluded["reasons"])) == {
+        "damaged": "damaged_pages:blank",
+        "no_adult": "missing_adult_translation_text",
+        "unmatched": (
+            "student_data_missing;missing_verbatim_text;"
+            "missing_adult_translation_text"
+        ),
+    }
+    assert counts == {
+        "records_needing_review": 2,
+        "ocr_training_records": 1,
+        "ocr_training_excluded": 3,
+    }

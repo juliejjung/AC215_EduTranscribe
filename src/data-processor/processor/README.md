@@ -104,6 +104,19 @@ One row per manifest record that needs a person to check it, with `reasons` sepa
 ### 'reports/review_pages.csv'
 Every page that could not be assigned to a student, with its OCR text and the path of its single-page PDF in the processed bucket. Assign these with the page overrides file.
 
+### 'reports/ocr_training_manifest.csv'
+The records to use for training and evaluating the OCR model. Same columns as `agent_input_manifest.csv`, keeping only records that:
+- are matched to the student data (`student_data_match_status` is `matched`);
+- have both `verbatim_text` and `adult_translation_text`;
+- have only `ok` pages in `page_quality`;
+- have no reason in `review_records.csv` (back pages only, more than one class scan, duplicate pages);
+- are not in `review_missing_content.csv`.
+
+It is rebuilt on every run, so records fixed with page overrides or workbook corrections join it automatically. `quality_report.json` gives `ocr_training_records` and `ocr_training_excluded`.
+
+### 'reports/ocr_training_excluded.csv'
+Every record left out of the training manifest, with `reasons` separated by `;`: the review reasons above, `missing_verbatim_text`, `missing_adult_translation_text`, and `possible_missing_content`.
+
 ### 'reports/review_missing_content.csv'
 Up to 50 matched records whose pages hold much less handwriting than their reference text suggests: handwriting ink per character of `verbatim_text` below half the median of the same cohort and instrument (texts under 40 characters are skipped). A page may be missing, damaged, or duplicated. This is a ranked list to check by eye, not a verdict: faint pencil also scores low, especially in Kindergarten.
 
