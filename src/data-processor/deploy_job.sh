@@ -39,7 +39,13 @@ TASK_TIMEOUT="${TASK_TIMEOUT:-240m}"
 # Space-separated cohort names for --execute; empty runs every cohort.
 COHORTS="${COHORTS:-}"
 
-JOB_ARGS="--input=/mnt/raw,--output=/mnt/processed,--student-data=/mnt/raw/${METADATA_FILE},--page-overrides=/mnt/raw/${PAGE_OVERRIDES_FILE},--input-uri=gs://${RAW_BUCKET}/,--output-uri=gs://${PROCESSED_BUCKET}/,--prune-runs,--workers=${CPU}"
+JOB_ARGS="--input=/mnt/raw,--output=/mnt/processed,--student-data=/mnt/raw/${METADATA_FILE},--page-overrides=/mnt/raw/${PAGE_OVERRIDES_FILE},--input-uri=gs://${RAW_BUCKET}/,--output-uri=gs://${PROCESSED_BUCKET}/,--workers=${CPU}"
+
+# PRUNE_RUNS=false keeps earlier runs/ output (e.g. to keep a previous
+# version's images that a saved manifest still points to)
+if [[ "${PRUNE_RUNS:-true}" == "true" ]]; then
+  JOB_ARGS="${JOB_ARGS},--prune-runs"
+fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 

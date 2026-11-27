@@ -72,6 +72,7 @@ COHORTS affects only that deployment/execution. The saved Cloud Run Job configur
 | `RAW_BUCKET` / `PROCESSED_BUCKET` | `<PROJECT_ID>-handwriting-raw` / `-processed` | |
 | `METADATA_FILE` | combined_data.xlsx | path within the raw bucket |
 | `PAGE_OVERRIDES_FILE` | page_overrides.csv | path within the raw bucket; optional, skipped if missing |
+| `PRUNE_RUNS` | true | `false` keeps earlier `runs/` output, e.g. to keep a previous version's images |
 
 `--workers` sets how many processes run OCR (in 8-page chunks) and rendering in parallel. The job also passes `--prune-runs`: after a successful run it deletes `runs/` output that the combined manifest no longer references.
 Runs that started less than 6 hours ago are never pruned.
