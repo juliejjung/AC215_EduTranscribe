@@ -6,7 +6,7 @@ import pymupdf
 
 from shared.image_preprocessing import preprocess_image_bytes
 
-from .page_quality import RENDER_FAILED, assess_png
+from .page_quality import RENDER_FAILED, measure_png
 
 # Regex pattern to match PDF filenames
 FILENAME_PATTERN = re.compile(
@@ -126,16 +126,16 @@ def find_compositions(input_dir: Path) -> list[Composition]:
 # dpi - resolution of rendered PNG files
 # source_bytes - optional contents of composition.files, already read
 #   (avoids reading each PDF again, which is slow on mounted buckets)
-# quality_flags - optional list; one page_quality flag per source page is
-#   appended to it (a page that fails to render gets "render_failed" and
-#   no PNG)
+# page_measures - optional list; one (quality flag, handwriting ink share,
+#   thumbnail) tuple per source page is appended to it (a page that fails
+#   to render gets ("render_failed", 0.0, None) and no PNG)
 # return - list of Paths to rendered PNG files
 def render_composition(
     composition: Composition,
     output_dir: Path,
     dpi: int = 200,
     source_bytes: list[bytes] | None = None,
-    quality_flags: list[str] | None = None,
+    page_measures: list[tuple] | None = None,
 ) -> list[Path]:
     """Render every PDF page into PNG files."""
 
@@ -183,8 +183,8 @@ def render_composition(
                         flush=True,
                     )
 
-                    if quality_flags is not None:
-                        quality_flags.append(RENDER_FAILED)
+                    if page_measures is not None:
+                        page_measures.append((RENDER_FAILED, 0.0, None))
 
                     page_number += 1
                     continue
@@ -194,8 +194,8 @@ def render_composition(
                 )
                 output_path.write_bytes(processed_bytes)
 
-                if quality_flags is not None:
-                    quality_flags.append(assess_png(processed_bytes))
+                if page_measures is not None:
+                    page_measures.append(measure_png(processed_bytes))
 
                 output_paths.append(output_path)
                 page_number += 1

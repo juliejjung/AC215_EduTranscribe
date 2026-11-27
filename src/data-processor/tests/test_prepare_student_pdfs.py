@@ -668,3 +668,43 @@ def test_directly_read_copy_beats_corrected_copy():
     assert selected[("102124", "OneDay", "")] == [(plant, 2)]
     assert skipped == {(durham, 4)}
     assert multiple[("102124", "OneDay")][1] == plant
+
+
+# handwritten "<ID> Back" marks
+
+from processor.prepare_student_pdfs import is_marked_back
+
+
+@pytest.mark.parametrize(
+    ("text", "marked"),
+    [
+        ("102032 back Ugh day then Sof home", True),
+        ("102138 Back :", True),
+        ("102138 2015-2016 Golson [G1] Bryan 2015-2016 Academic Writing", False),
+        ("102006 Golson [G1] Bryan backpack", False),
+        ("", False),
+    ],
+)
+def test_is_marked_back(text, marked):
+    assert is_marked_back(text) is marked
+
+
+@requires_tesseract
+def test_marked_back_page_is_not_a_second_front(tmp_path):
+    # 102032: the ALL scan has "102032 Back" handwritten on the back page,
+    # and the back is also scanned as its own file
+    folder = tmp_path / "input" / "TEWL_KIT"
+    make_scan(folder / "101030_TEWL_Back.pdf", [("back",)])
+    document = pymupdf.open()
+    page = document.new_page(width=612, height=792)
+    page.insert_text((72, 300), "My favorite game is soccer.", fontsize=14)
+    page.insert_text((30, 720), "101030 Back", fontsize=12, fontname="helv")
+    folder.mkdir(parents=True, exist_ok=True)
+    document.save(folder / "3rd_ALL Students_TEWL.pdf")
+    document.close()
+
+    rows, students = run_prepare(tmp_path, {"TEWL": "TEWL_KIT"})
+
+    statuses = {Path(r["source_pdf"]).name: r["status"] for r in rows}
+    assert statuses["3rd_ALL Students_TEWL.pdf"] == "skipped_duplicate"
+    assert students == ["101030_TEWL_Back.pdf"]

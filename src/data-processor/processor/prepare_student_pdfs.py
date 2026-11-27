@@ -33,6 +33,24 @@ def has_label(ocr_text: str) -> bool:
     return bool(LABEL_PATTERN.search(ocr_text or ""))
 
 
+# Back pages in some scans have the student ID handwritten with "back",
+# e.g. "102032 Back"
+BACK_MARK_PATTERN = re.compile(r"\bback\b", flags=re.IGNORECASE)
+
+
+# Check whether OCR text is a handwritten "<ID> back" mark on a page
+# without a printed label
+# ocr_text - text recognized in the ID box
+# return - True if the page is marked as a back side
+def is_marked_back(ocr_text: str) -> bool:
+    # drop ID-like numbers first: "102032" would otherwise look like a
+    # printed school year ("2032")
+    without_ids = re.sub(r"\d{5,}", " ", ocr_text or "")
+    return not has_label(without_ids) and bool(
+        BACK_MARK_PATTERN.search(without_ids)
+    )
+
+
 # Combined scans of a whole grade, e.g. "1st_ALL Students_OneDay_final.pdf"
 COMBINED_SOURCE_PATTERN = re.compile(r"all\s*students", flags=re.IGNORECASE)
 
@@ -558,6 +576,11 @@ def prepare_student_pdfs(
                         else:
                             previous_student = student_id
 
+                elif student_id is not None and is_marked_back(ocr_text):
+                    # handwritten "<ID> Back" on an unlabeled page: a back
+                    # side, not a new front (e.g. 102032 in the ALL scan)
+                    suffix = "_Back"
+                    status = "accepted_marked_back"
                 elif student_id is not None:
                     previous_student = student_id
                 elif named is not None:

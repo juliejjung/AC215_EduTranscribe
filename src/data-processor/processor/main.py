@@ -12,7 +12,7 @@ import pandas as pd
 from functools import partial
 
 from .parallel import default_workers, parallel_map
-from .page_quality import OK
+from .page_quality import OK, duplicate_pages
 from .pdf_processing import (
     Composition,
     find_compositions,
@@ -97,13 +97,14 @@ def process_composition(
     # read each source PDF once for both hashing and rendering
     source_bytes = [path.read_bytes() for path in composition.files]
 
-    quality_flags = []
+    page_measures = []
     rendered_pages = render_composition(
         composition=composition,
         output_dir=output_dir,
         source_bytes=source_bytes,
-        quality_flags=quality_flags,
+        page_measures=page_measures,
     )
+    quality_flags = [flag for flag, _, _ in page_measures]
 
     source_file_names = []
 
@@ -154,6 +155,19 @@ def process_composition(
         ),
         # one flag per source page: ok, blank, mostly_dark, render_failed
         "page_quality": json.dumps(quality_flags),
+        # share of each page covered by handwriting (not printed lines)
+        "page_handwriting_ink": json.dumps(
+            [round(ink, 5) for _, ink, _ in page_measures]
+        ),
+        # [page, page] pairs that are the same scan; damaged pages ignored
+        "duplicate_page_pairs": json.dumps(
+            duplicate_pages(
+                [
+                    thumb if flag == OK else None
+                    for flag, _, thumb in page_measures
+                ]
+            )
+        ),
         "preprocessing_version": PREPROCESSING_VERSION,
     }
 
@@ -346,7 +360,70 @@ def review_reasons(
     if key in multiple_copies:
         reasons.append("multiple_class_scans")
 
+    pairs = row.get("duplicate_page_pairs")
+
+    if isinstance(pairs, str) and json.loads(pairs):
+        reasons.append(
+            "duplicate_pages:"
+            + "+".join(f"{a}={b}" for a, b in json.loads(pairs))
+        )
+
     return reasons
+
+
+# how many records the missing-content list shows at most
+MISSING_CONTENT_LIMIT = 50
+
+# records whose handwriting per character of reference text is below this
+# share of their peers' (same cohort and instrument) are listed
+MISSING_CONTENT_RATIO = 0.5
+
+# reference texts shorter than this are too short to compare
+MISSING_CONTENT_MIN_CHARS = 40
+
+
+# Rank records whose pages hold much less handwriting than their reference
+# text suggests (a page may be missing, damaged, or a duplicate)
+# combined - combined manifest
+# return - DataFrame of candidate records, most suspicious first
+def missing_content_candidates(combined: pd.DataFrame) -> pd.DataFrame:
+    columns = [
+        "cohort", "record_id", "student_id", "instrument",
+        "verbatim_chars", "number_of_rendered_pages", "handwriting_ink",
+        "ratio_to_peers", "rendered_page_paths",
+    ]
+
+    # rows kept from manifests older than this check have no ink column
+    if "page_handwriting_ink" not in combined:
+        return pd.DataFrame(columns=columns)
+
+    rows = combined[
+        (combined["student_data_match_status"] == "matched")
+        & combined["page_handwriting_ink"].notna()
+    ].copy()
+
+    rows["verbatim_chars"] = (
+        rows["verbatim_text"].fillna("").astype(str).str.strip().str.len()
+    )
+    rows = rows[rows["verbatim_chars"] >= MISSING_CONTENT_MIN_CHARS]
+
+    if rows.empty:
+        return pd.DataFrame(columns=columns)
+
+    rows["handwriting_ink"] = rows["page_handwriting_ink"].map(
+        lambda value: sum(json.loads(value))
+    )
+    ink_per_char = rows["handwriting_ink"] / rows["verbatim_chars"]
+    peers = ink_per_char.groupby(
+        [rows["cohort"], rows["instrument"]]
+    ).transform("median")
+    rows["ratio_to_peers"] = (ink_per_char / peers).round(3)
+    rows["handwriting_ink"] = rows["handwriting_ink"].round(5)
+
+    candidates = rows[rows["ratio_to_peers"] < MISSING_CONTENT_RATIO]
+    return candidates.sort_values("ratio_to_peers").head(
+        MISSING_CONTENT_LIMIT
+    )[columns]
 
 
 # Write review lists for records and pages that need a person
@@ -357,7 +434,8 @@ def review_reasons(
 #
 # review_records.csv has one row per manifest record with a problem.
 # review_pages.csv has every page that OCR could not assign to a student,
-# with the path of its single-page PDF.
+# with the path of its single-page PDF. review_missing_content.csv ranks
+# records that may be missing part of their response.
 def write_review_report(
     combined: pd.DataFrame,
     output_dir: Path,
@@ -423,6 +501,11 @@ def write_review_report(
                     "source_files": row["source_files"],
                 }
             )
+
+    missing = missing_content_candidates(combined)
+    temporary = report_dir / "review_missing_content.csv.tmp"
+    missing.to_csv(temporary, index=False)
+    temporary.replace(report_dir / "review_missing_content.csv")
 
     for name, rows, columns in (
         (

@@ -564,6 +564,7 @@ def manifest_row(**overrides):
         "student_data_match_status": "matched",
         "source_files": '["gs://p/101001_OneDay.pdf", "gs://p/101001_OneDay_Back.pdf"]',
         "page_quality": '["ok", "ok"]',
+        "number_of_rendered_pages": 2,
         "rendered_page_paths": (
             '["runs/r1/Kindergarten_cohort_Grade_1/processed/images/p1.png"]'
         ),
@@ -626,3 +627,50 @@ def test_write_review_report_lists_records_and_pages(tmp_path):
     assert pages["review_pdf"].tolist() == [
         "runs/r1/Kindergarten_cohort_Grade_1/prepared/review/ONEDAY_source_0001_page_0002.pdf"
     ]
+
+
+def test_duplicate_pages_are_a_review_reason():
+    row = manifest_row(duplicate_page_pairs="[[1, 2]]")
+
+    assert review_reasons(row, set()) == ["duplicate_pages:1=2"]
+
+
+from processor.main import missing_content_candidates
+
+
+def test_missing_content_lists_records_with_little_handwriting():
+    rows = []
+
+    for i in range(10):
+        rows.append(
+            manifest_row(
+                record_id=f"r{i}",
+                verbatim_text="x" * 200,
+                page_handwriting_ink="[0.01]",
+            )
+        )
+
+    # 102025-like: long reference text, almost no handwriting on page 2
+    rows.append(
+        manifest_row(
+            record_id="short",
+            verbatim_text="x" * 500,
+            page_handwriting_ink="[0.005, 0.0005]",
+        )
+    )
+    # unmatched or too-short references are not compared
+    rows.append(manifest_row(record_id="unmatched", student_data_match_status="missing",
+                             verbatim_text="x" * 500, page_handwriting_ink="[0.0]"))
+    rows.append(manifest_row(record_id="tiny", verbatim_text="x" * 10,
+                             page_handwriting_ink="[0.0]"))
+
+    candidates = missing_content_candidates(pd.DataFrame(rows))
+
+    assert candidates["record_id"].tolist() == ["short"]
+    assert candidates["ratio_to_peers"].iloc[0] == 0.22
+
+
+def test_missing_content_skips_manifests_without_ink():
+    candidates = missing_content_candidates(pd.DataFrame([manifest_row()]))
+
+    assert candidates.empty

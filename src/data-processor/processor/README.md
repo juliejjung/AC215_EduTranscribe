@@ -88,6 +88,8 @@ Prepared cohorts may have source_files pointing to prepared student PDFs in the 
 
 Each record also has `page_quality`, a JSON list with one flag per source page: `ok`, `blank`, `mostly_dark` (large black region, e.g. a damaged scan), or `render_failed` (no PNG was written for that page).
 
+`page_handwriting_ink` gives, per page, the share of the page covered by handwriting (ink that is not part of long printed form lines). `duplicate_page_pairs` lists `[page, page]` pairs that are the same scan (thumbnail correlation of at least 0.8; blank and damaged pages are ignored).
+
 ### 'reports/quality_report.json'
 This report summarizes the completed run, including `records_needing_review`.
 
@@ -97,9 +99,13 @@ One row per manifest record that needs a person to check it, with `reasons` sepa
 - `back_pages_only`: every source file is a back page, so the front is probably still in `review_pages.csv`.
 - `damaged_pages:<flags>`: at least one page is not `ok` in `page_quality`.
 - `multiple_class_scans`: the composition's front was found in more than one class scan; one copy was kept (see `prepared/multiple_copies.csv`).
+- `duplicate_pages:<a>=<b>`: pages a and b of the record are the same scan.
 
 ### 'reports/review_pages.csv'
 Every page that could not be assigned to a student, with its OCR text and the path of its single-page PDF in the processed bucket. Assign these with the page overrides file.
+
+### 'reports/review_missing_content.csv'
+Up to 50 matched records whose pages hold much less handwriting than their reference text suggests: handwriting ink per character of `verbatim_text` below half the median of the same cohort and instrument (texts under 40 characters are skipped). A page may be missing, damaged, or duplicated. This is a ranked list to check by eye, not a verdict: faint pencil also scores low, especially in Kindergarten.
 
 ## Page assignment
 
@@ -111,6 +117,7 @@ Each page is processed in this order:
    - an ID in the workbook is kept;
    - a misread ID is corrected when exactly one workbook ID fits it. Tesseract often reads the leading `1` as `4` (401001 for 101001), so a leading `4` is tried as `1` (status `accepted_corrected`). A low-confidence read that is exactly a workbook ID is accepted (`accepted_known_id`);
    - any other ID goes to review (`review_unknown_id`).
+   - an unlabeled page whose ID is handwritten with "back" (e.g. `102032 Back`) is that student's back side (`accepted_marked_back`), not a new front.
 2. Filename-based assignment. If OCR fails and the source is a single-page PDF with a filename such as 102032_OneDay_Back.pdf, the student ID and page side are taken from the filename. Filenames from multi-page class scans are not used because they identify only the first student in the scan.
 3. Back-page assignment. An unlabeled page is treated as the back of the most recent labeled front page in the same PDF. It is saved as <student_id>_<instrument>_Back.pdf. If a page appears to contain a label but its ID is unreadable, the current assignment is reset to prevent later back pages from being attached to the wrong student.
 4. Manual review. Pages that do not meet any of these rules are saved under prepared/review/.
