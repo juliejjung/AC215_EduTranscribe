@@ -125,6 +125,10 @@ def fake_pipeline(monkeypatch):
                 {
                     "record_id": "101001_TEWL",
                     "student_id": "101001",
+                    "instrument": "TEWL",
+                    "source_files": '["101001_TEWL.pdf"]',
+                    "student_data_match_status": "matched",
+                    "page_quality": '["ok"]',
                     "rendered_page_paths": '["processed/images/p1.png"]',
                     "number_of_rendered_pages": 1,
                 }
@@ -132,6 +136,7 @@ def fake_pipeline(monkeypatch):
         ).to_csv(reports / "agent_input_manifest.csv", index=False)
 
     monkeypatch.setattr(main_module, "prepare_student_pdfs", fake_prepare)
+    monkeypatch.setattr(main_module, "known_student_ids", lambda *a, **k: set())
     monkeypatch.setattr(main_module, "run_pipeline", fake_run_pipeline)
     return calls
 
@@ -542,4 +547,82 @@ def test_run_pipeline_parallel_matches_sequential(tmp_path, monkeypatch):
     assert json.loads(manifests[0]["source_files"][0]) == [
         "gs://raw/101007_WIAT_Front.pdf",
         "gs://raw/101007_WIAT_Back.pdf",
+    ]
+
+
+# review report
+
+from processor.main import review_reasons, write_review_report
+
+
+def manifest_row(**overrides):
+    row = {
+        "cohort": "Kindergarten_cohort_Grade_1",
+        "record_id": "Kindergarten_cohort_Grade_1_101001_ONEDAY",
+        "student_id": "101001",
+        "instrument": "ONEDAY",
+        "student_data_match_status": "matched",
+        "source_files": '["gs://p/101001_OneDay.pdf", "gs://p/101001_OneDay_Back.pdf"]',
+        "page_quality": '["ok", "ok"]',
+        "rendered_page_paths": (
+            '["runs/r1/Kindergarten_cohort_Grade_1/processed/images/p1.png"]'
+        ),
+    }
+    row.update(overrides)
+    return pd.Series(row)
+
+
+def test_clean_record_needs_no_review():
+    assert review_reasons(manifest_row(), set()) == []
+
+
+def test_review_reasons_cover_each_problem():
+    row = manifest_row(
+        student_data_match_status="missing",
+        source_files='["gs://p/106027_OneDay_Back.pdf"]',
+        page_quality='["mostly_dark", "ok", "blank"]',
+    )
+    multiple = {("Kindergarten_cohort_Grade_1", "101001", "ONEDAY")}
+
+    assert review_reasons(row, multiple) == [
+        "student_data_missing",
+        "back_pages_only",
+        "damaged_pages:blank+mostly_dark",
+        "multiple_class_scans",
+    ]
+
+
+def test_write_review_report_lists_records_and_pages(tmp_path):
+    prepared = tmp_path / "runs" / "r1" / "Kindergarten_cohort_Grade_1" / "prepared"
+    prepared.mkdir(parents=True)
+    pd.DataFrame(
+        [
+            {"source_pdf": "One Day/a.pdf", "source_page": 1, "instrument": "ONEDAY",
+             "student_id": "101001", "status": "accepted", "page_quality": "ok",
+             "ocr_text": "101001", "output_pdf": "students/101001_ONEDAY.pdf"},
+            {"source_pdf": "One Day/a.pdf", "source_page": 2, "instrument": "ONEDAY",
+             "student_id": "", "status": "review_no_id", "page_quality": "ok",
+             "ocr_text": "Golson [G1]", "output_pdf": "review/ONEDAY_source_0001_page_0002.pdf"},
+        ]
+    ).to_csv(prepared / "page_manifest.csv", index=False)
+    pd.DataFrame(
+        [{"student_id": "101001", "instrument": "ONEDAY",
+          "source_pdfs": "One Day/a.pdf;One Day/b.pdf", "kept_pdf": "One Day/a.pdf"}]
+    ).to_csv(prepared / "multiple_copies.csv", index=False)
+
+    combined = pd.DataFrame(
+        [manifest_row(), manifest_row(student_id="101002", record_id="x_101002",
+                                      student_data_match_status="ambiguous")]
+    )
+    report_dir = tmp_path / "reports"
+    report_dir.mkdir()
+
+    count = write_review_report(combined, tmp_path, report_dir)
+
+    records = pd.read_csv(report_dir / "review_records.csv", dtype="string")
+    pages = pd.read_csv(report_dir / "review_pages.csv", dtype="string")
+    assert count == 2
+    assert records["reasons"].tolist() == ["multiple_class_scans", "student_data_ambiguous"]
+    assert pages["review_pdf"].tolist() == [
+        "runs/r1/Kindergarten_cohort_Grade_1/prepared/review/ONEDAY_source_0001_page_0002.pdf"
     ]

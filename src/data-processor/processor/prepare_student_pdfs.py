@@ -11,6 +11,7 @@ import pytesseract
 from PIL import Image
 from pytesseract import Output
 
+from .page_quality import OK, RENDER_FAILED, assess_page
 from .parallel import default_workers, parallel_map
 from .pdf_processing import parse_filename
 
@@ -141,16 +142,121 @@ def extract_student_id(
     # keep IDs as strings to preserve leading zeros
     return student_id, "accepted", ocr_text
 
+# Leading-digit misreads seen on the printed labels: Tesseract often reads
+# the leading "1" of an ID such as 101001 as "4" (401001)
+FIRST_DIGIT_MISREADS = {"4": "1"}
+
+
+# Check an OCR'd student ID against the IDs in the student data
+# student_id - ID accepted by extract_student_id, or None
+# status - status from extract_student_id
+# ocr_text - all text read in the ID box
+# known_ids - student IDs in this cohort's student data, or None to skip
+# id_digits - number of digits in student ID
+# return - (student ID or None, status). A read that is not a known ID is
+#   corrected when exactly one known ID fits it (status
+#   "accepted_corrected"), otherwise sent to review ("review_unknown_id").
+#   A low-confidence or multiple-ID read is accepted when exactly one of
+#   the numbers read is (or corrects to) a known ID.
+def resolve_student_id(
+    student_id: str | None,
+    status: str,
+    ocr_text: str,
+    known_ids: set[str] | None,
+    id_digits: int,
+) -> tuple[str | None, str]:
+    if known_ids is None:
+        return student_id, status
+
+    if student_id is not None and student_id in known_ids:
+        return student_id, status
+
+    tokens = re.findall(
+        rf"(?<!\d)\d{{{id_digits}}}(?!\d)",
+        ocr_text or "",
+    )
+
+    if student_id is not None:
+        tokens.insert(0, student_id)
+
+    exact = set()
+    corrected = set()
+
+    for token in tokens:
+        if token in known_ids:
+            exact.add(token)
+            continue
+
+        replacement = FIRST_DIGIT_MISREADS.get(token[0])
+
+        if replacement is not None and replacement + token[1:] in known_ids:
+            corrected.add(replacement + token[1:])
+
+    matches = exact | corrected
+
+    if len(matches) == 1:
+        match = matches.pop()
+        return match, (
+            "accepted_known_id" if match in exact else "accepted_corrected"
+        )
+
+    if student_id is not None:
+        return None, "review_unknown_id"
+
+    return None, status
+
+
+# Read the page overrides file for one cohort
+# path - CSV with columns cohort, source_pdf, source_page, student_id, side
+#   (side is front, back, or skip; source_pdf is relative to the cohort
+#   folder, as in prepared/page_manifest.csv)
+# cohort_name - only rows for this cohort are returned
+# return - dict (source_pdf, page number) -> (student ID or None, side)
+def load_page_overrides(
+    path: Path,
+    cohort_name: str,
+) -> dict[tuple[str, int], tuple[str | None, str]]:
+    overrides = {}
+
+    with path.open(newline="", encoding="utf-8-sig") as file:
+        for line_number, row in enumerate(csv.DictReader(file), start=2):
+            if (row.get("cohort") or "").strip() != cohort_name:
+                continue
+
+            side = (row.get("side") or "").strip().lower()
+            student_id = (row.get("student_id") or "").strip() or None
+
+            if side not in {"front", "back", "skip"}:
+                raise ValueError(
+                    f"{path}:{line_number}: side must be front, back, or skip"
+                )
+
+            if side != "skip" and student_id is None:
+                raise ValueError(
+                    f"{path}:{line_number}: student_id is required "
+                    f"unless side is skip"
+                )
+
+            key = (
+                (row.get("source_pdf") or "").strip(),
+                int(row["source_page"]),
+            )
+            overrides[key] = (student_id, side)
+
+    return overrides
+
+
 # OCR the ID box on some pages of one PDF (runs in a worker process)
 # task - (pdf path, zero-based page indexes)
-# return - extract_student_id results for those pages, in order
+# return - (student ID, status, OCR text, page quality) for those pages,
+#   in order
 def ocr_pages(
     task: tuple[Path, list[int]],
     id_box: tuple[float, float, float, float],
     id_digits: int,
     min_confidence: float,
     psm: int,
-) -> list[tuple[str | None, str, str]]:
+) -> list[tuple[str | None, str, str, str]]:
     pdf_path, page_indexes = task
     print(
         f"OCR: {pdf_path.name} pages "
@@ -158,17 +264,115 @@ def ocr_pages(
         flush=True,
     )
 
+    results = []
+
     with pymupdf.open(pdf_path) as document:
-        return [
-            extract_student_id(
-                page=document[page_index],
-                id_box=id_box,
-                id_digits=id_digits,
-                min_confidence=min_confidence,
-                psm=psm,
+        for page_index in page_indexes:
+            page = document[page_index]
+            quality = assess_page(page)
+
+            if quality == RENDER_FAILED:
+                results.append((None, "review_no_id", "", quality))
+                continue
+
+            results.append(
+                extract_student_id(
+                    page=page,
+                    id_box=id_box,
+                    id_digits=id_digits,
+                    min_confidence=min_confidence,
+                    psm=psm,
+                )
+                + (quality,)
             )
-            for page_index in page_indexes
+
+    return results
+
+
+# statuses of pages whose ID was not read directly with high confidence
+INFERRED_ID_STATUSES = {"accepted_corrected", "accepted_known_id"}
+
+
+# Keep one copy of each student's composition when it was scanned more
+# than once (class scan, combined "ALL Students" scan, separate files)
+# grouped - (student ID, instrument, suffix) -> [(source PDF, page index)]
+# page_quality - (source PDF, page index) -> quality flag
+# page_status - optional (source PDF, page index) -> page status
+# return - (grouped with duplicates removed, skipped page refs,
+#   {(student ID, instrument): (class-scan sources, kept source)} for
+#   compositions found in more than one non-combined scan)
+#
+# Each source PDF's pages for a student form one copy. The best copy has
+# the fewest damaged pages, then the fewest IDs that were corrected or read
+# with low confidence, then prefers a class scan over the combined scan. Every side (front, back, page n) the best copy has comes from it;
+# a side only other copies have comes from the best of those (e.g. a
+# front that exists only in the combined scan, with a separate _Back file),
+# unless all of that side's pages are damaged.
+def select_copies(
+    grouped: dict[tuple[str, str, str], list[tuple[Path, int]]],
+    page_quality: dict[tuple[Path, int], str],
+    page_status: dict[tuple[Path, int], str] | None = None,
+) -> tuple[
+    dict[tuple[str, str, str], list[tuple[Path, int]]],
+    set[tuple[Path, int]],
+    dict[tuple[str, str], tuple[list[Path], Path]],
+]:
+    # copies[(student, instrument)][source][suffix] -> page refs
+    copies = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+
+    for (student_id, instrument, suffix), page_refs in grouped.items():
+        for ref in page_refs:
+            copies[(student_id, instrument)][ref[0]][suffix].append(ref)
+
+    selected = {}
+    skipped = set()
+    multiple_copies = {}
+
+    for (student_id, instrument), by_source in copies.items():
+        def rank(source: Path) -> tuple[int, int, bool, str]:
+            refs = [
+                ref for side in by_source[source].values() for ref in side
+            ]
+            damaged = sum(page_quality.get(ref, OK) != OK for ref in refs)
+            inferred = sum(
+                (page_status or {}).get(ref) in INFERRED_ID_STATUSES
+                for ref in refs
+            )
+            return (damaged, inferred, is_combined_source(source), source.name)
+
+        ranked = sorted(by_source, key=rank)
+
+        for position, source in enumerate(ranked):
+            for suffix, refs in by_source[source].items():
+                key = (student_id, instrument, suffix)
+
+                # a side from a lower-ranked copy whose pages are all
+                # damaged is dropped (e.g. blank "backs" of a damaged
+                # class scan when the combined scan's copy was chosen)
+                all_damaged = all(
+                    page_quality.get(ref, OK) != OK for ref in refs
+                )
+
+                if key in selected or (position > 0 and all_damaged):
+                    skipped.update(refs)
+                else:
+                    selected[key] = refs
+
+        class_sources = [s for s in ranked if not is_combined_source(s)]
+
+        # a separate single-page _Back or page-n file is not a second copy
+        overlapping = [
+            s for s in class_sources
+            if "" in by_source[s]
         ]
+
+        if len(overlapping) > 1:
+            multiple_copies[(student_id, instrument)] = (
+                overlapping,
+                next(s for s in ranked if "" in by_source[s]),
+            )
+
+    return selected, skipped, multiple_copies
 
 
 # prepare one cohort/grade folder for existing PDF preprocessing
@@ -179,6 +383,10 @@ def ocr_pages(
 # id_digits - number of digits in student ID
 # min_confidence - min confidence for OCR result to be accepted
 # workers - number of processes running OCR in parallel
+# known_ids - student IDs in this cohort's student data; OCR'd IDs are
+#   checked against them (see resolve_student_id). None skips the check.
+# page_overrides - manual corrections from load_page_overrides, applied
+#   before OCR results
 def prepare_student_pdfs(
     input_dir: Path,
     output_dir: Path,
@@ -188,7 +396,10 @@ def prepare_student_pdfs(
     min_confidence: float = 85,
     psm: int = 6,
     workers: int = 1,
+    known_ids: set[str] | None = None,
+    page_overrides: dict[tuple[str, int], tuple[str | None, str]] | None = None,
 ) -> None:
+    page_overrides = page_overrides or {}
     # validate input and output directories
     input_dir = input_dir.expanduser().resolve()
     output_dir = output_dir.expanduser().resolve()
@@ -294,6 +505,9 @@ def prepare_student_pdfs(
     grouped = defaultdict(list)
     rows = []
 
+    # quality flag of every page, keyed by (source PDF, zero-based page)
+    page_quality = {}
+
     # iterate through each source PDF and extract student IDs from pages
     for source_number, (instrument, pdf_path) in enumerate(sources, start=1):
         print(f"Reading: {pdf_path.relative_to(input_dir)}")
@@ -309,13 +523,42 @@ def prepare_student_pdfs(
             # named after only their first student, so their names are ignored.
             named = parse_filename(pdf_path) if len(document) == 1 else None
 
+            relative_pdf = str(pdf_path.relative_to(input_dir))
+
             for page_index, page in enumerate(document):
                 suffix = ""
 
-                # student ID, status, OCR text read from the page above
-                student_id, status, ocr_text = ocr_results[pdf_path][page_index]
+                # student ID, status, OCR text, quality read from the page above
+                student_id, status, ocr_text, quality = (
+                    ocr_results[pdf_path][page_index]
+                )
+                page_quality[(pdf_path, page_index)] = quality
 
-                if student_id is not None:
+                # a read that is not in the student data is corrected or
+                # sent to review (e.g. 401001 read for 101001)
+                student_id, status = resolve_student_id(
+                    student_id, status, ocr_text, known_ids, id_digits
+                )
+
+                override = page_overrides.get((relative_pdf, page_index + 1))
+
+                if override is not None:
+                    override_id, side = override
+
+                    if side == "skip":
+                        student_id = None
+                        status = "skipped_override"
+                        previous_student = None
+                    else:
+                        student_id = override_id
+                        status = "accepted_override"
+
+                        if side == "back":
+                            suffix = "_Back"
+                        else:
+                            previous_student = student_id
+
+                elif student_id is not None:
                     previous_student = student_id
                 elif named is not None:
                     student_id = named["student_id"]
@@ -333,7 +576,9 @@ def prepare_student_pdfs(
                     status = "accepted_back"
 
                 # group pages by student ID, instrument, and side
-                if student_id is not None:
+                if status == "skipped_override":
+                    relative_output = ""
+                elif student_id is not None:
                     grouped[(student_id, instrument, suffix)].append(
                         (pdf_path, page_index)
                     )
@@ -365,32 +610,48 @@ def prepare_student_pdfs(
                         "instrument": instrument,
                         "student_id": student_id or "",
                         "status": status,
+                        "page_quality": quality,
                         "ocr_text": ocr_text,
                         "output_pdf": str(relative_output),
                     }
                 )
 
-    # Combined "ALL Students" scans repeat pages that are also in the
-    # per-class scans. Where a student's front (or back) exists in a class
-    # scan, drop the combined scan's copy; keep it where it is the only one.
-    skipped = set()
+    page_status = {
+        (input_dir / row["source_pdf"], row["source_page"] - 1): row["status"]
+        for row in rows
+    }
+    grouped, skipped, multiple_copies = select_copies(
+        grouped, page_quality, page_status
+    )
 
-    for key, page_refs in grouped.items():
-        combined = [ref for ref in page_refs if is_combined_source(ref[0])]
-
-        if combined and len(combined) < len(page_refs):
-            grouped[key] = [
-                ref for ref in page_refs if not is_combined_source(ref[0])
-            ]
-            skipped.update(
-                (str(path.relative_to(input_dir)), page_index + 1)
-                for path, page_index in combined
-            )
+    skipped_pages = {
+        (str(path.relative_to(input_dir)), page_index + 1)
+        for path, page_index in skipped
+    }
 
     for row in rows:
-        if (row["source_pdf"], row["source_page"]) in skipped:
+        if (row["source_pdf"], row["source_page"]) in skipped_pages:
             row["status"] = "skipped_duplicate"
             row["output_pdf"] = ""
+
+    # compositions found in more than one class scan, for manual checking
+    conflicts_path = output_dir / "multiple_copies.csv"
+
+    with conflicts_path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(["student_id", "instrument", "source_pdfs", "kept_pdf"])
+
+        for (student_id, instrument), (sources, kept) in sorted(
+            multiple_copies.items()
+        ):
+            writer.writerow(
+                [
+                    student_id,
+                    instrument,
+                    ";".join(str(p.relative_to(input_dir)) for p in sources),
+                    str(kept.relative_to(input_dir)),
+                ]
+            )
 
     # copy original pages, keeping source-file and page order
     for (student_id, instrument, suffix), page_refs in sorted(grouped.items()):
@@ -427,7 +688,8 @@ def prepare_student_pdfs(
     review_count = sum(
         row["status"].startswith("review") for row in rows
     )
-    print(f"Duplicate pages skipped from combined scans: {len(skipped)}")
+    print(f"Duplicate pages skipped: {len(skipped)}")
+    print(f"Compositions in more than one class scan: {len(multiple_copies)}")
     back_count = sum(row["status"] == "accepted_back" for row in rows)
 
     print(f"Pages processed: {len(rows)}")

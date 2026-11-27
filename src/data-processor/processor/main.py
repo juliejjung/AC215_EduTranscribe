@@ -12,14 +12,18 @@ import pandas as pd
 from functools import partial
 
 from .parallel import default_workers, parallel_map
+from .page_quality import OK
 from .pdf_processing import (
     Composition,
     find_compositions,
+    parse_filename,
     render_composition,
 )
-from .prepare_student_pdfs import prepare_student_pdfs
-from .student_data import attach_student_data
+from .prepare_student_pdfs import load_page_overrides, prepare_student_pdfs
+from .student_data import attach_student_data, known_student_ids
 
+
+PREPROCESSING_VERSION = "multi-cohort-v2.1"
 
 # folder names are relative to the input directory
 COHORTS = [
@@ -93,10 +97,12 @@ def process_composition(
     # read each source PDF once for both hashing and rendering
     source_bytes = [path.read_bytes() for path in composition.files]
 
+    quality_flags = []
     rendered_pages = render_composition(
         composition=composition,
         output_dir=output_dir,
         source_bytes=source_bytes,
+        quality_flags=quality_flags,
     )
 
     source_file_names = []
@@ -146,9 +152,9 @@ def process_composition(
                 for path in rendered_pages
             ]
         ),
-        "preprocessing_version": (
-            "multi-cohort-v2.0"
-        ),
+        # one flag per source page: ok, blank, mostly_dark, render_failed
+        "page_quality": json.dumps(quality_flags),
+        "preprocessing_version": PREPROCESSING_VERSION,
     }
 
 
@@ -224,9 +230,7 @@ def run_pipeline(
             len(composition.files) > 1
             for composition in compositions
         ),
-        "preprocessing_version": (
-            "multi-cohort-v2.0"
-        ),
+        "preprocessing_version": PREPROCESSING_VERSION,
     }
 
     with (
@@ -300,6 +304,147 @@ def remove_tree(path: Path) -> None:
     shutil.rmtree(path, onexc=ignore_missing)
 
 
+# Reasons a manifest record needs a person to check it
+# row - combined manifest row
+# multiple_copies - (cohort, student ID, instrument) found in more than one
+#   class scan
+# return - list of reason strings (empty if the record looks fine)
+def review_reasons(
+    row: pd.Series,
+    multiple_copies: set[tuple[str, str, str]],
+) -> list[str]:
+    reasons = []
+    status = row.get("student_data_match_status")
+
+    if status != "matched":
+        reasons.append(f"student_data_{status}")
+
+    sides = []
+
+    for uri in json.loads(row["source_files"]):
+        parsed = parse_filename(Path(uri).name)
+        sides.append((parsed or {}).get("side"))
+
+    if sides and all(
+        side is not None and side.lower() == "back" for side in sides
+    ):
+        reasons.append("back_pages_only")
+
+    quality = row.get("page_quality")
+    flags = json.loads(quality) if isinstance(quality, str) else []
+    damaged = sorted({flag for flag in flags if flag != OK})
+
+    if damaged:
+        reasons.append("damaged_pages:" + "+".join(damaged))
+
+    key = (
+        str(row["cohort"]),
+        str(row["student_id"]),
+        str(row["instrument"]).upper(),
+    )
+
+    if key in multiple_copies:
+        reasons.append("multiple_class_scans")
+
+    return reasons
+
+
+# Write review lists for records and pages that need a person
+# combined - combined manifest
+# output_dir - pipeline output directory
+# report_dir - output_dir/reports
+# return - number of records needing review
+#
+# review_records.csv has one row per manifest record with a problem.
+# review_pages.csv has every page that OCR could not assign to a student,
+# with the path of its single-page PDF.
+def write_review_report(
+    combined: pd.DataFrame,
+    output_dir: Path,
+    report_dir: Path,
+) -> int:
+    multiple_copies = set()
+    page_rows = []
+
+    # prepared cohorts keep page logs next to their split PDFs
+    for cohort_name, run_directory in cohort_run_directories(combined).items():
+        prepared = output_dir / run_directory / cohort_name / "prepared"
+        copies_path = prepared / "multiple_copies.csv"
+        pages_path = prepared / "page_manifest.csv"
+
+        if copies_path.is_file():
+            copies = pd.read_csv(copies_path, dtype="string")
+
+            for _, copy in copies.iterrows():
+                multiple_copies.add(
+                    (
+                        cohort_name,
+                        str(copy["student_id"]),
+                        str(copy["instrument"]).upper(),
+                    )
+                )
+
+        if pages_path.is_file():
+            pages = pd.read_csv(pages_path, dtype="string").fillna("")
+            pages = pages[pages["status"].str.startswith("review")]
+
+            for _, page in pages.iterrows():
+                page_rows.append(
+                    {
+                        "cohort": cohort_name,
+                        "source_pdf": page["source_pdf"],
+                        "source_page": page["source_page"],
+                        "instrument": page["instrument"],
+                        "status": page["status"],
+                        "page_quality": page.get("page_quality", ""),
+                        "ocr_text": page["ocr_text"],
+                        "review_pdf": (
+                            Path(run_directory)
+                            / cohort_name
+                            / "prepared"
+                            / page["output_pdf"]
+                        ).as_posix(),
+                    }
+                )
+
+    record_rows = []
+
+    for _, row in combined.iterrows():
+        reasons = review_reasons(row, multiple_copies)
+
+        if reasons:
+            record_rows.append(
+                {
+                    "cohort": row["cohort"],
+                    "record_id": row["record_id"],
+                    "student_id": row["student_id"],
+                    "instrument": row["instrument"],
+                    "reasons": ";".join(reasons),
+                    "source_files": row["source_files"],
+                }
+            )
+
+    for name, rows, columns in (
+        (
+            "review_records.csv",
+            record_rows,
+            ["cohort", "record_id", "student_id", "instrument",
+             "reasons", "source_files"],
+        ),
+        (
+            "review_pages.csv",
+            page_rows,
+            ["cohort", "source_pdf", "source_page", "instrument",
+             "status", "page_quality", "ocr_text", "review_pdf"],
+        ),
+    ):
+        temporary = report_dir / f"{name}.tmp"
+        pd.DataFrame(rows, columns=columns).to_csv(temporary, index=False)
+        temporary.replace(report_dir / name)
+
+    return len(record_rows)
+
+
 # marker file written into each run directory when the run starts
 STARTED_MARKER = "_started.json"
 
@@ -356,6 +501,8 @@ def prune_run_directories(
     return removed
 
 
+# page_overrides_path - optional CSV of manual page corrections (see
+#   load_page_overrides); skipped with a message if the file is missing
 # output_uri_prefix - optional URI that output_dir corresponds to
 #   (e.g. gs://processed-bucket/), used for prepared PDFs' source URIs
 # prune_runs - delete run output not referenced by the new manifest
@@ -370,8 +517,18 @@ def run_all_cohorts(
     cohorts: list[str] | None = None,
     prune_runs: bool = False,
     workers: int = 1,
+    page_overrides_path: Path | None = None,
 ) -> None:
     selected = select_cohorts(cohorts)
+
+    # a missing overrides file is fine: there may be nothing to correct yet
+    if page_overrides_path is not None and not page_overrides_path.is_file():
+        print(
+            f"No page overrides file at {page_overrides_path}; "
+            "using OCR results only.",
+            flush=True,
+        )
+        page_overrides_path = None
     input_dir = input_dir.resolve()
     output_dir = output_dir.resolve()
     student_data_path = (
@@ -467,6 +624,17 @@ def run_all_cohorts(
                 min_confidence=85,
                 psm=cohort["ocr_psm"],
                 workers=workers,
+                # OCR'd IDs must be students of this grade and cohort
+                known_ids=known_student_ids(
+                    student_data_path,
+                    grade=cohort["grade"],
+                    cohort=cohort["cohort"],
+                ),
+                page_overrides=(
+                    load_page_overrides(page_overrides_path, cohort_name)
+                    if page_overrides_path is not None
+                    else None
+                ),
             )
 
             composition_input = (
@@ -626,8 +794,15 @@ def run_all_cohorts(
         manifest_path
     )
 
+    review_records = write_review_report(
+        combined=combined,
+        output_dir=output_dir,
+        report_dir=report_dir,
+    )
+
     # generate quality report with summary stats for all cohorts
     quality_report = {
+        "records_needing_review": review_records,
         "run_directory": str(
             run_dir.relative_to(output_dir)
         ),
@@ -654,9 +829,7 @@ def run_all_cohorts(
                 ].value_counts().items()
             )
         },
-        "preprocessing_version": (
-            "multi-cohort-v2.0"
-        ),
+        "preprocessing_version": PREPROCESSING_VERSION,
     }
 
     temporary_report = (
@@ -785,6 +958,17 @@ def main() -> None:
         ),
     )
 
+    parser.add_argument(
+        "--page-overrides",
+        type=Path,
+        default=None,
+        help=(
+            "Optional CSV of manual page corrections with columns "
+            "cohort, source_pdf, source_page, student_id, side "
+            "(front, back, or skip). Ignored if the file does not exist."
+        ),
+    )
+
     args = parser.parse_args()
 
     run_all_cohorts(
@@ -798,6 +982,7 @@ def main() -> None:
         cohorts=args.cohorts,
         prune_runs=args.prune_runs,
         workers=args.workers,
+        page_overrides_path=args.page_overrides,
     )
 
 

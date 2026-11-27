@@ -6,6 +6,8 @@ import pymupdf
 
 from shared.image_preprocessing import preprocess_image_bytes
 
+from .page_quality import RENDER_FAILED, assess_png
+
 # Regex pattern to match PDF filenames
 FILENAME_PATTERN = re.compile(
     r"^(?P<student_id>\d+)_"
@@ -124,12 +126,16 @@ def find_compositions(input_dir: Path) -> list[Composition]:
 # dpi - resolution of rendered PNG files
 # source_bytes - optional contents of composition.files, already read
 #   (avoids reading each PDF again, which is slow on mounted buckets)
+# quality_flags - optional list; one page_quality flag per source page is
+#   appended to it (a page that fails to render gets "render_failed" and
+#   no PNG)
 # return - list of Paths to rendered PNG files
 def render_composition(
     composition: Composition,
     output_dir: Path,
     dpi: int = 200,
     source_bytes: list[bytes] | None = None,
+    quality_flags: list[str] | None = None,
 ) -> list[Path]:
     """Render every PDF page into PNG files."""
 
@@ -166,15 +172,30 @@ def render_composition(
                     f"{page_number:03d}.png"
                 )
 
-                pixmap = page.get_pixmap(
-                    dpi=dpi,
-                    alpha=False,
-                )
+                try:
+                    pixmap = page.get_pixmap(
+                        dpi=dpi,
+                        alpha=False,
+                    )
+                except Exception as error:
+                    print(
+                        f"WARNING: could not render {output_path.name}: {error}",
+                        flush=True,
+                    )
+
+                    if quality_flags is not None:
+                        quality_flags.append(RENDER_FAILED)
+
+                    page_number += 1
+                    continue
 
                 processed_bytes, _ = preprocess_image_bytes(
                     pixmap.tobytes("png")
                 )
                 output_path.write_bytes(processed_bytes)
+
+                if quality_flags is not None:
+                    quality_flags.append(assess_png(processed_bytes))
 
                 output_paths.append(output_path)
                 page_number += 1

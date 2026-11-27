@@ -71,6 +71,7 @@ COHORTS affects only that deployment/execution. The saved Cloud Run Job configur
 | `REGION` | us-central1 | |
 | `RAW_BUCKET` / `PROCESSED_BUCKET` | `<PROJECT_ID>-handwriting-raw` / `-processed` | |
 | `METADATA_FILE` | combined_data.xlsx | path within the raw bucket |
+| `PAGE_OVERRIDES_FILE` | page_overrides.csv | path within the raw bucket; optional, skipped if missing |
 
 `--workers` sets how many processes run OCR (in 8-page chunks) and rendering in parallel. The job also passes `--prune-runs`: after a successful run it deletes `runs/` output that the combined manifest no longer references.
 Runs that started less than 6 hours ago are never pruned.
@@ -84,8 +85,20 @@ One row per student x instrument x cohort composition
 
 Prepared cohorts may have source_files pointing to prepared student PDFs in the processed bucket. The OCR/model service should use rendered_page_paths to locate images and record_id to associate outputs with the correct composition.
 
+Each record also has `page_quality`, a JSON list with one flag per source page: `ok`, `blank`, `mostly_dark` (large black region, e.g. a damaged scan), or `render_failed` (no PNG was written for that page).
+
 ### 'reports/quality_report.json'
-This report summarizes the completed run.
+This report summarizes the completed run, including `records_needing_review`.
+
+### 'reports/review_records.csv'
+One row per manifest record that needs a person to check it, with `reasons` separated by `;`:
+- `student_data_missing` / `student_data_ambiguous`: no workbook row, or several rows with different ratings or texts. Several identical rows count as one match.
+- `back_pages_only`: every source file is a back page, so the front is probably still in `review_pages.csv`.
+- `damaged_pages:<flags>`: at least one page is not `ok` in `page_quality`.
+- `multiple_class_scans`: the composition's front was found in more than one class scan; one copy was kept (see `prepared/multiple_copies.csv`).
+
+### 'reports/review_pages.csv'
+Every page that could not be assigned to a student, with its OCR text and the path of its single-page PDF in the processed bucket. Assign these with the page overrides file.
 
 ## Page assignment
 
@@ -93,9 +106,23 @@ Page assignment applies only to cohorts with "prepare": true.
 
 Each page is processed in this order:
 1. OCR-based assignment. The pipeline crops the cohort-specific ID region, renders it at 300 DPI, and runs Tesseract. A page is accepted only when exactly one six-digit student ID is detected with confidence of at least 85.
+   The ID is then checked against the student IDs in the workbook for the cohort's grade and cohort:
+   - an ID in the workbook is kept;
+   - a misread ID is corrected when exactly one workbook ID fits it. Tesseract often reads the leading `1` as `4` (401001 for 101001), so a leading `4` is tried as `1` (status `accepted_corrected`). A low-confidence read that is exactly a workbook ID is accepted (`accepted_known_id`);
+   - any other ID goes to review (`review_unknown_id`).
 2. Filename-based assignment. If OCR fails and the source is a single-page PDF with a filename such as 102032_OneDay_Back.pdf, the student ID and page side are taken from the filename. Filenames from multi-page class scans are not used because they identify only the first student in the scan.
 3. Back-page assignment. An unlabeled page is treated as the back of the most recent labeled front page in the same PDF. It is saved as <student_id>_<instrument>_Back.pdf. If a page appears to contain a label but its ID is unreadable, the current assignment is reset to prevent later back pages from being attached to the wrong student.
 4. Manual review. Pages that do not meet any of these rules are saved under prepared/review/.
+
+Page overrides (`page_overrides.csv` in the raw bucket) are applied before these rules. Columns: `cohort`, `source_pdf` (relative to the cohort folder, as in `prepared/page_manifest.csv`), `source_page` (1-based), `student_id`, and `side` (`front`, `back`, or `skip`). Example:
+
+```
+cohort,source_pdf,source_page,student_id,side
+Kindergarten_cohort_Grade_1,One Day/102130_OneDay(1).pdf,1,,skip
+G2_cohort_Grade_3,TEWL_KIT/3rd_Golson_Green_TEWL_LS.pdf,5,101030,front
+```
+
+**Duplicate copies.** A composition can appear in a class scan, in the combined "ALL Students" scan, and in separate files. Each source PDF's pages for a student form one copy. The copy with the fewest damaged pages is kept; on a tie, a class scan is preferred over the combined scan. A side (front, back, page n) that only another copy has is taken from that copy. Skipped pages have status `skipped_duplicate` in `prepared/page_manifest.csv`.
 
 
 ## Running locally

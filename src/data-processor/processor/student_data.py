@@ -13,6 +13,32 @@ REQUIRED_COLUMNS = {
     "adult_translation_text",
 }
 
+# workbook fields copied into the manifest for a matched record
+MATCH_FIELDS = (
+    "ideas_rating",
+    "verbatim_text",
+    "adult_translation_text",
+)
+
+
+# Student IDs in the student data for one grade and cohort
+# student_data_path - path to Excel file with student data
+# grade - grade value, e.g. "G1"
+# cohort - cohort value, e.g. "K"
+# return - set of normalized student ID strings
+def known_student_ids(
+    student_data_path: Path,
+    grade: str,
+    cohort: str,
+) -> set[str]:
+    data = load_student_data(student_data_path)
+    rows = data[
+        data["grade"].astype("string").str.strip().eq(grade)
+        & data["cohort"].astype("string").str.strip().eq(cohort)
+    ]
+    return set(rows["student_id"].dropna())
+
+
 # Convert student IDs into consistent strings
 # value - student ID to normalize
 # return - normalized student ID string or None
@@ -135,6 +161,13 @@ def attach_student_data(
                 == instrument_key
             )
         ]
+
+        # repeated workbook rows with the same rating and texts are one
+        # match (e.g. the same response entered twice)
+        if len(matches) > 1 and len(
+            matches[list(MATCH_FIELDS)].astype("string").drop_duplicates()
+        ) == 1:
+            matches = matches.iloc[:1]
 
         enriched_record = record.copy()
 
