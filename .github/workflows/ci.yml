@@ -103,6 +103,8 @@ jobs:
 
       - name: Run preprocessing tests
         working-directory: src/data-processor
+        env:
+          PYTHONPATH: "..:."
         run: |
           uv run --frozen --package data-processor \
             --group dev python -m pytest -q
