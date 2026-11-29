@@ -466,3 +466,97 @@ def test_teacher_edit_reaches_next_ocr_request(
             "teacher_correction": "I like my dog",
         }
     ]
+
+
+def test_review_priority_classifier_integration(
+    client_and_record, monkeypatch
+):
+    """OCR endpoint returns advisory classifier predictions."""
+
+    client, record = client_and_record
+    record_id = record["record_id"]
+
+    # Enable the feature for this test only.
+    monkeypatch.setenv("ENABLE_REVIEW_PRIORITY", "true")
+    monkeypatch.setenv(
+        "REVIEW_PRIORITY_MODEL_PATH",
+        "/fake/model.joblib",
+    )
+    monkeypatch.setenv("ENABLE_OCR_RETRIEVAL", "false")
+
+    # Simulate an OCR response without calling the OCR service.
+    ocr_result = {
+        "verbatim": "I lik my dog",
+        "adult_readable": "I like my dog",
+        "uncertain_spans": [
+            {"text": "lik", "reason": "Ambiguous handwriting"}
+        ],
+        "needs_review": True,
+        "is_mock": True,
+    }
+
+    mock_ocr = AsyncMock(return_value=ocr_result)
+
+    monkeypatch.setattr(
+        main,
+        "call_composition_ocr",
+        mock_ocr,
+    )
+
+    # Replace actual classifier inference with a controlled result.
+    from app import review_priority
+
+    captured = {}
+
+    def fake_predict_review_priority(
+        *, model_path, page_count, ocr_result
+    ):
+        captured["model_path"] = model_path
+        captured["page_count"] = page_count
+        captured["ocr_result"] = ocr_result
+
+        return {
+            "priority_score": 0.82,
+            "priority_flag": True,
+            "priority_model_version": "review-priority-test",
+        }
+
+    monkeypatch.setattr(
+        review_priority,
+        "predict_review_priority",
+        fake_predict_review_priority,
+    )
+
+    # Execute the full FastAPI endpoint.
+    response = client.post(
+        f"/documents/{record_id}/transcribe"
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    # Verify the classifier was called correctly.
+    assert captured["model_path"] == "/fake/model.joblib"
+    assert captured["page_count"] == 1
+    assert captured["ocr_result"] == ocr_result
+
+    # Verify the new classifier fields.
+    assert body["review_priority"] == {
+        "priority_score": 0.82,
+        "priority_flag": True,
+        "priority_model_version": "review-priority-test",
+    }
+
+    # Existing OCR output must remain unchanged.
+    assert body["ocr_result"]["verbatim"] == "I lik my dog"
+    assert body["ocr_result"]["needs_review"] is True
+    assert body["saved"] is True
+
+    # Verify the OCR result was persisted.
+    saved = database.get_saved_submission(record_id)
+
+    assert saved["ai_transcription"] == "I lik my dog"
+    assert saved["ai_needs_review"] == 1
+
+    mock_ocr.assert_awaited_once()

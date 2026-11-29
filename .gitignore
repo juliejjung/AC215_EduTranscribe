@@ -36,3 +36,4 @@ src/ocr-agent/outputs/
 .coverage.*
 coverage.xml
 htmlcov/
+.local-models/

@@ -13,6 +13,8 @@ dependencies = [
   "psycopg[binary]>=3,<4",
   "alembic>=1,<2",
   "google-auth[requests]>=2,<3",
+  "scikit-learn==1.6.1",
+  "joblib>=1.6.0",
 ]
 
 [dependency-groups]
