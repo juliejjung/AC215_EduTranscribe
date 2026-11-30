@@ -62,6 +62,20 @@ class UploadChecks:
     warnings: list[str] = field(default_factory=list)
     # one dict per page: page_number, quality, student_ids_read
     pages: list[dict] = field(default_factory=list)
+    # one dict per check, in a fixed order, for a checklist display:
+    # name, label, status (passed, failed, warning, skipped), detail
+    checks: list[dict] = field(default_factory=list)
+
+    def record(
+        self,
+        name: str,
+        label: str,
+        status: str,
+        detail: str | None = None,
+    ) -> None:
+        self.checks.append(
+            {"name": name, "label": label, "status": status, "detail": detail}
+        )
 
     def as_dict(self) -> dict:
         return {
@@ -69,7 +83,14 @@ class UploadChecks:
             "errors": self.errors,
             "warnings": self.warnings,
             "pages": self.pages,
+            "checks": self.checks,
         }
+
+
+# list page numbers as "page 2" or "pages 1, 3"
+def _pages(numbers: list[int]) -> str:
+    word = "page" if len(numbers) == 1 else "pages"
+    return f"{word} {', '.join(map(str, numbers))}"
 
 
 # Classify a page as ok, blank, or mostly_dark
@@ -178,6 +199,9 @@ def check_upload(
     result = UploadChecks()
     thumbnails = []
     blank_pages = []
+    dark_pages = []
+    small_pages = []
+    duplicate_pairs = []
     expected = (expected_student_id or "").strip() or None
     read_ids = expected is not None and tesseract_available()
 
@@ -191,6 +215,7 @@ def check_upload(
             page = {"page_number": number, "quality": quality, "student_ids_read": []}
 
             if min(image.size) < MIN_SHORT_SIDE:
+                small_pages.append(number)
                 result.errors.append(
                     f"Page {number} is too small to read handwriting "
                     f"({image.width} x {image.height} pixels). Scan at a "
@@ -198,6 +223,7 @@ def check_upload(
                 )
 
             if quality == "mostly_dark":
+                dark_pages.append(number)
                 result.errors.append(
                     f"Page {number} is mostly black, so the scan is probably "
                     f"damaged. Rescan this page."
@@ -233,19 +259,69 @@ def check_upload(
             score = correlation(a, b)
 
             if score is not None and score >= DUPLICATE_CORRELATION:
+                duplicate_pairs.append((first + 1, second + 1))
                 result.errors.append(
                     f"Pages {first + 1} and {second + 1} are the same page. "
                     f"Remove the duplicate."
                 )
 
+    result.record(
+        "damaged_pages", "No damaged pages",
+        "failed" if dark_pages else "passed",
+        f"{_pages(dark_pages)} mostly black" if dark_pages else None,
+    )
+
+    if blank_pages and len(blank_pages) == len(images):
+        result.record("blank_pages", "No blank pages", "failed", "every page is blank")
+    elif blank_pages:
+        result.record(
+            "blank_pages", "No blank pages", "warning",
+            f"{_pages(blank_pages)} blank",
+        )
+    else:
+        result.record("blank_pages", "No blank pages", "passed")
+
+    result.record(
+        "duplicate_pages", "No duplicate pages",
+        "failed" if duplicate_pairs else "passed",
+        ", ".join(f"pages {a} and {b} are the same" for a, b in duplicate_pairs)
+        or None,
+    )
+    result.record(
+        "resolution", "Readable resolution",
+        "failed" if small_pages else "passed",
+        f"{_pages(small_pages)} too small" if small_pages else None,
+    )
+
+    if expected is None:
+        result.record(
+            "student_id", "Student ID matches", "skipped", "no student ID entered"
+        )
+    elif not read_ids:
+        result.record(
+            "student_id", "Student ID matches", "skipped", "Tesseract not installed"
+        )
+
     if read_ids:
         all_read = {
             value for page in result.pages for value in page["student_ids_read"]
         }
+        matching_pages = [
+            page["page_number"]
+            for page in result.pages
+            if any(id_matches(value, expected) for value in page["student_ids_read"])
+        ]
 
-        if any(id_matches(value, expected) for value in all_read):
-            pass
+        if matching_pages:
+            result.record(
+                "student_id", "Student ID matches", "passed",
+                f"read {expected} on {_pages(matching_pages)}",
+            )
         elif all_read:
+            result.record(
+                "student_id", "Student ID matches", "failed",
+                f"label reads {', '.join(sorted(all_read))}, expected {expected}",
+            )
             result.errors.append(
                 f"This scan is labeled for student "
                 f"{', '.join(sorted(all_read))}, but it was uploaded for "
@@ -253,6 +329,10 @@ def check_upload(
                 f"work."
             )
         else:
+            result.record(
+                "student_id", "Student ID matches", "warning",
+                "no ID label could be read",
+            )
             result.warnings.append(
                 f"No student ID label could be read. Check that this scan "
                 f"belongs to student {expected}."

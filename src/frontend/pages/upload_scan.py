@@ -72,6 +72,29 @@ if st.session_state.get("upload_outcome_for") != current:
     st.session_state.pop("upload_outcome", None)
 
 
+CHECK_ICONS = {"passed": "✅", "failed": "❌", "warning": "⚠️", "skipped": "➖"}
+
+
+def show_checklist(checks: list[dict]) -> None:
+    """Show every content check with its result, passed ones included."""
+    if not checks:
+        return
+
+    lines = []
+
+    for check in checks:
+        icon = CHECK_ICONS.get(check.get("status"), "•")
+        line = f"{icon} **{check.get('label', check.get('name', ''))}**"
+
+        if check.get("detail"):
+            line += f" — {check['detail']}"
+
+        lines.append(f"- {line}")
+
+    with st.container(border=True):
+        st.markdown("**Checks**\n\n" + "\n".join(lines))
+
+
 def send(force: bool) -> None:
     """Send the file to the backend and keep the outcome for this file."""
     with st.spinner("Checking the scan and transcribing…"):
@@ -112,6 +135,7 @@ st.divider()
 
 if not outcome["accepted"]:
     st.subheader("The scan did not pass the checks")
+    show_checklist(checks.get("checks") or [])
 
     for error in checks.get("errors", []):
         st.error(error)
@@ -133,6 +157,7 @@ if not outcome["accepted"]:
 result = outcome["result"]
 
 st.subheader("Transcription")
+show_checklist(checks.get("checks") or [])
 
 for error in checks.get("errors", []):
     # only present when the teacher chose to transcribe anyway

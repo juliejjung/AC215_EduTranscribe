@@ -109,6 +109,17 @@ class MockClient:
                     "Set API_BASE_URL to use the backend."
                 ],
                 "pages": [],
+                "checks": [
+                    {"name": name, "label": label, "status": "skipped",
+                     "detail": "not checked in mock mode"}
+                    for name, label in (
+                        ("damaged_pages", "No damaged pages"),
+                        ("blank_pages", "No blank pages"),
+                        ("duplicate_pages", "No duplicate pages"),
+                        ("resolution", "Readable resolution"),
+                        ("student_id", "Student ID matches"),
+                    )
+                ],
             },
             "result": {
                 "filename": filename,

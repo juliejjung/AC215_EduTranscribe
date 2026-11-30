@@ -244,4 +244,68 @@ def test_passing_upload_reports_checks():
         "errors": [],
         "warnings": [],
         "pages": [{"page_number": 1, "quality": "ok", "student_ids_read": []}],
+        "checks": [
+            {"name": "damaged_pages", "label": "No damaged pages", "status": "passed", "detail": None},
+            {"name": "blank_pages", "label": "No blank pages", "status": "passed", "detail": None},
+            {"name": "duplicate_pages", "label": "No duplicate pages", "status": "passed", "detail": None},
+            {"name": "resolution", "label": "Readable resolution", "status": "passed", "detail": None},
+            {"name": "student_id", "label": "Student ID matches", "status": "skipped",
+             "detail": "no student ID entered"},
+        ],
     }
+
+
+# checklist
+
+def statuses(result):
+    return {c["name"]: (c["status"], c["detail"]) for c in result.checks}
+
+
+def test_checklist_marks_each_failed_check():
+    page = png(page_image(seed=5))
+    result = check_upload([
+        page,
+        png(page_image(seed=3, black_share=0.8)),
+        page,
+        blank_png(),
+        png(page_image(size=(300, 400), strokes=40)),
+    ])
+
+    assert statuses(result) == {
+        "damaged_pages": ("failed", "page 2 mostly black"),
+        "blank_pages": ("warning", "page 4 blank"),
+        "duplicate_pages": ("failed", "pages 1 and 3 are the same"),
+        "resolution": ("failed", "page 5 too small"),
+        "student_id": ("skipped", "no student ID entered"),
+    }
+
+
+def test_checklist_every_page_blank_is_failed():
+    assert statuses(check_upload([blank_png(), blank_png()]))["blank_pages"] == (
+        "failed", "every page is blank",
+    )
+
+
+def test_checklist_student_id_outcomes(monkeypatch):
+    monkeypatch.setattr(upload_checks, "tesseract_available", lambda: True)
+    reads = iter([{"401018"}, set()])
+    monkeypatch.setattr(upload_checks, "read_student_ids", lambda image: next(reads))
+
+    matched = check_upload([png(page_image(seed=1)), png(page_image(seed=2))], "101018")
+    assert statuses(matched)["student_id"] == ("passed", "read 101018 on page 1")
+
+    monkeypatch.setattr(upload_checks, "read_student_ids", lambda image: {"101030"})
+    wrong = check_upload([png(page_image())], "101018")
+    assert statuses(wrong)["student_id"] == ("failed", "label reads 101030, expected 101018")
+
+    monkeypatch.setattr(upload_checks, "read_student_ids", lambda image: set())
+    unread = check_upload([png(page_image())], "101018")
+    assert statuses(unread)["student_id"] == ("warning", "no ID label could be read")
+
+
+def test_checklist_without_tesseract(monkeypatch):
+    monkeypatch.setattr(upload_checks, "tesseract_available", lambda: False)
+
+    result = check_upload([png(page_image())], "101018")
+
+    assert statuses(result)["student_id"] == ("skipped", "Tesseract not installed")

@@ -8,7 +8,17 @@ from core.navigation import UPLOAD_PAGE
 
 APP_PATH = str(Path(__file__).resolve().parent.parent / "app.py")
 
-PASSED = {"passed": True, "errors": [], "warnings": [], "pages": []}
+CHECKLIST = [
+    {"name": "damaged_pages", "label": "No damaged pages", "status": "passed", "detail": None},
+    {"name": "student_id", "label": "Student ID matches", "status": "passed",
+     "detail": "read 101018 on page 1"},
+]
+FAILED_CHECKLIST = [
+    {"name": "damaged_pages", "label": "No damaged pages", "status": "passed", "detail": None},
+    {"name": "student_id", "label": "Student ID matches", "status": "failed",
+     "detail": "label reads 101030, expected 101018"},
+]
+PASSED = {"passed": True, "errors": [], "warnings": [], "pages": [], "checks": CHECKLIST}
 WRONG_STUDENT = (
     "This scan is labeled for student 101030, but it was uploaded for "
     "student 101018. Check that this is the right student's work."
@@ -35,9 +45,9 @@ class FakeClient:
 
         if self.reject and not force:
             return {"accepted": False, "result": None, "message": "did not pass",
-                    "upload_checks": {**PASSED, "passed": False, "errors": [WRONG_STUDENT]}}
+                    "upload_checks": {**PASSED, "passed": False, "errors": [WRONG_STUDENT], "checks": FAILED_CHECKLIST}}
 
-        checks = ({**PASSED, "passed": False, "errors": [WRONG_STUDENT]} if force else PASSED)
+        checks = ({**PASSED, "passed": False, "errors": [WRONG_STUDENT], "checks": FAILED_CHECKLIST} if force else PASSED)
         return {"accepted": True, "message": None, "upload_checks": checks,
                 "result": {"is_mock": False, "pages": [
                     {"page_number": 1, "transcription": "I lik my dog", "status": "completed"},
@@ -137,3 +147,33 @@ def test_upload_instructions_are_available(monkeypatch):
     assert "One student per upload" in text
     assert "All pages in one PDF" in text
     assert "HEIC" in text
+
+
+def checklist_text(at):
+    return next(m.value for m in at.markdown if m.value.startswith("**Checks**"))
+
+
+def test_passing_scan_shows_every_check(monkeypatch):
+    at = upload(open_upload(monkeypatch, FakeClient()))
+    at.text_input(key="upload_student_id").set_value("101018").run()
+    check_button(at).click().run()
+
+    text = checklist_text(at)
+    assert "✅ **No damaged pages**" in text
+    assert "✅ **Student ID matches** — read 101018 on page 1" in text
+
+
+def test_failed_scan_checklist_marks_the_failure(monkeypatch):
+    at = upload(open_upload(monkeypatch, FakeClient(reject=True)))
+    check_button(at).click().run()
+
+    text = checklist_text(at)
+    assert "✅ **No damaged pages**" in text
+    assert "❌ **Student ID matches** — label reads 101030, expected 101018" in text
+
+
+def test_mock_mode_checklist_says_nothing_was_checked(monkeypatch):
+    at = upload(open_upload(monkeypatch), name="scan.png", content=b"png", mime="image/png")
+    check_button(at).click().run()
+
+    assert "➖ **No damaged pages** — not checked in mock mode" in checklist_text(at)
