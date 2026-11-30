@@ -348,30 +348,39 @@ class HttpClient:
         filename: str,
         content: bytes,
         content_type: str,
-        expected_student_id: str | None = None,
+        student_id: str,
+        instrument: str,
         force: bool = False,
     ) -> dict:
-        """Check an uploaded scan and transcribe it if it passes.
+        """Check an uploaded scan and save it if it passes.
 
-        Returns {"accepted": bool, "upload_checks": {...}, "result": dict or
-        None, "message": str or None}. A scan that fails the content checks
-        (HTTP 422) is not an error here: the checks are returned so the
-        page can show them.
+        A saved scan appears with the other writing samples and is
+        transcribed from Writing Review. Returns {"accepted": bool,
+        "upload_checks": {...}, "result": dict or None, "message": str or
+        None}; result holds the new record_id. A scan that fails the
+        content checks (HTTP 422) is not an error here: the checks are
+        returned so the page can show them.
         """
-
-        data = {"force": "true" if force else "false"}
-
-        if expected_student_id:
-            data["expected_student_id"] = expected_student_id
 
         response = self._request(
             "POST",
-            "/transcribe",
-            allowed_statuses=(422,),
+            "/uploads",
+            allowed_statuses=(422, 503),
             files={"file": (filename, content, content_type)},
-            data=data,
-            timeout=300,
+            data={
+                "student_id": student_id,
+                "instrument": instrument,
+                "force": "true" if force else "false",
+            },
+            timeout=120,
         )
+
+        if response.status_code == 503:
+            logger.error("Upload saving unavailable: endpoint=/uploads")
+            raise APIClientError(
+                "Saving scans is not set up on the server yet. Ask the "
+                "app's administrator to configure upload storage."
+            )
 
         try:
             body = response.json()
@@ -390,8 +399,8 @@ class HttpClient:
                     "message": detail.get("message"),
                 }
 
-            if not isinstance(body, dict) or not isinstance(body.get("pages"), list):
-                raise ValueError("Unexpected transcription response")
+            if not isinstance(body, dict) or not isinstance(body.get("record_id"), str):
+                raise ValueError("Unexpected upload response")
 
             return {
                 "accepted": True,
@@ -401,7 +410,7 @@ class HttpClient:
             }
 
         except (ValueError, TypeError, AttributeError) as exc:
-            logger.error("API response validation failed: endpoint=/transcribe")
+            logger.error("API response validation failed: endpoint=/uploads")
             raise APIClientError(
                 "The server could not check this file. Please try again."
             ) from exc

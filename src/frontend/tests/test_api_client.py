@@ -364,29 +364,28 @@ CHECKS_FAILED = {
 
 
 def test_upload_scan_sends_file_and_fields(client):
-    body = {"pages": [{"page_number": 1, "transcription": "I lik my dog"}],
+    body = {"record_id": "upload-abc", "page_count": 1,
             "upload_checks": {"passed": True, "errors": [], "warnings": [], "pages": []}}
 
-    with patch("core.api_client.requests.request", return_value=upload_response(200, body)) as request:
+    with patch("core.api_client.requests.request", return_value=upload_response(201, body)) as request:
         outcome = client.upload_scan("scan.pdf", b"%PDF-", "application/pdf",
-                                     expected_student_id="101018", force=True)
+                                     student_id="101018", instrument="TEWL", force=True)
 
     method, url = request.call_args.args
     kwargs = request.call_args.kwargs
-    assert (method, url) == ("POST", "http://localhost:8000/transcribe")
+    assert (method, url) == ("POST", "http://localhost:8000/uploads")
     assert kwargs["files"] == {"file": ("scan.pdf", b"%PDF-", "application/pdf")}
-    assert kwargs["data"] == {"force": "true", "expected_student_id": "101018"}
+    assert kwargs["data"] == {"student_id": "101018", "instrument": "TEWL", "force": "true"}
     assert outcome["accepted"] is True
     assert outcome["result"] == body
 
 
-def test_upload_scan_without_student_id_sends_no_id(client):
+def test_upload_scan_without_record_id_is_an_error(client):
     body = {"pages": [], "upload_checks": {}}
 
-    with patch("core.api_client.requests.request", return_value=upload_response(200, body)) as request:
-        client.upload_scan("scan.png", b"png", "image/png")
-
-    assert request.call_args.kwargs["data"] == {"force": "false"}
+    with patch("core.api_client.requests.request", return_value=upload_response(201, body)):
+        with pytest.raises(APIClientError, match="could not check this file"):
+            client.upload_scan("scan.png", b"png", "image/png", student_id="101018", instrument="TEWL")
 
 
 def test_upload_scan_returns_failed_checks_instead_of_raising(client):
@@ -394,7 +393,8 @@ def test_upload_scan_returns_failed_checks_instead_of_raising(client):
                        "upload_checks": CHECKS_FAILED}}
 
     with patch("core.api_client.requests.request", return_value=upload_response(422, body)):
-        outcome = client.upload_scan("scan.pdf", b"%PDF-", "application/pdf")
+        outcome = client.upload_scan("scan.pdf", b"%PDF-", "application/pdf",
+                                     student_id="101018", instrument="TEWL")
 
     assert outcome == {
         "accepted": False,
@@ -409,10 +409,21 @@ def test_upload_scan_other_422_is_an_error(client):
 
     with patch("core.api_client.requests.request", return_value=upload_response(422, body)):
         with pytest.raises(APIClientError, match="could not check this file"):
-            client.upload_scan("scan.pdf", b"%PDF-", "application/pdf")
+            client.upload_scan("scan.pdf", b"%PDF-", "application/pdf",
+                               student_id="101018", instrument="TEWL")
+
+
+def test_upload_scan_unconfigured_storage_is_explained(client):
+    body = {"detail": "Saving uploads is not configured (set UPLOAD_DIR)"}
+
+    with patch("core.api_client.requests.request", return_value=upload_response(503, body)):
+        with pytest.raises(APIClientError, match="not set up on the server"):
+            client.upload_scan("scan.pdf", b"%PDF-", "application/pdf",
+                               student_id="101018", instrument="TEWL")
 
 
 def test_upload_scan_server_error_is_an_error(client):
     with patch("core.api_client.requests.request", return_value=upload_response(415, {"detail": "Invalid"})):
         with pytest.raises(APIClientError, match="could not complete"):
-            client.upload_scan("scan.pdf", b"bad", "application/pdf")
+            client.upload_scan("scan.pdf", b"bad", "application/pdf",
+                               student_id="101018", instrument="TEWL")

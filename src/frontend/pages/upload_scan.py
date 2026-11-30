@@ -1,4 +1,4 @@
-"""Upload one student's scan, check it, and show the transcription."""
+"""Upload one student's scan, check it, and save it for review."""
 
 import re
 
@@ -6,6 +6,8 @@ import streamlit as st
 
 # local imports
 from core.api_client import APIClientError
+from core.display import INSTRUMENT_LABELS
+from core.navigation import REVIEW_PAGE
 
 # must match the backend's MAX_UPLOAD_BYTES
 MAX_UPLOAD_MB = 20
@@ -18,7 +20,8 @@ st.title("⬆️ Upload Scan")
 st.caption(
     "Upload one student's writing as a PDF or image. The scan is checked "
     "for damaged, blank, duplicate, or low-resolution pages, and for a "
-    "student ID label that does not match, before it is transcribed."
+    "student ID label that does not match. Then it is saved with the other "
+    "writing samples, where you can transcribe and review it."
 )
 st.warning(
     "Only upload work approved for processing by the external AI provider."
@@ -37,18 +40,27 @@ with st.expander("How to upload"):
   Settings → Camera → Formats → Most Compatible to take JPEG photos.
 - **A clear scan:** lay the page flat in good light, keep the whole page
   in the frame, and make sure the printed student ID label is visible.
-- **Student ID:** enter it to check that the scan is labeled for the
-  right student.
+- **Student ID and writing task:** both are required. The printed ID
+  label on the scan is checked against the student ID.
 """
     )
 
 student_id = st.text_input(
-    "Student ID (optional)",
+    "Student ID",
     key="upload_student_id",
     max_chars=6,
     placeholder="e.g. 101018",
-    help="When given, the printed ID label on the scan must match it.",
+    help="The printed ID label on the scan must match it.",
 ).strip()
+
+instrument = st.selectbox(
+    "Writing task",
+    options=list(INSTRUMENT_LABELS),
+    format_func=lambda value: INSTRUMENT_LABELS[value],
+    index=None,
+    placeholder="Choose the writing task",
+    key="upload_instrument",
+)
 
 uploaded = st.file_uploader(
     "Scan of the student's writing",
@@ -56,17 +68,21 @@ uploaded = st.file_uploader(
     key="upload_file",
 )
 
-id_is_valid = not student_id or bool(STUDENT_ID_PATTERN.match(student_id))
+id_is_valid = bool(STUDENT_ID_PATTERN.match(student_id))
 too_large = uploaded is not None and uploaded.size > MAX_UPLOAD_MB * 1024 * 1024
 
-if not id_is_valid:
+if student_id and not id_is_valid:
     st.error("A student ID has exactly 6 digits.")
 
 if too_large:
     st.error(f"This file is larger than {MAX_UPLOAD_MB} MB. Upload a smaller scan.")
 
-# an earlier outcome belongs to a different file or student: drop it
-current = (uploaded.file_id if uploaded is not None else None, student_id)
+# an earlier outcome belongs to a different file, student or task: drop it
+current = (
+    uploaded.file_id if uploaded is not None else None,
+    student_id,
+    instrument,
+)
 
 if st.session_state.get("upload_outcome_for") != current:
     st.session_state.pop("upload_outcome", None)
@@ -95,36 +111,56 @@ def show_checklist(checks: list[dict]) -> None:
         st.markdown("**Checks**\n\n" + "\n".join(lines))
 
 
-def send(force: bool) -> None:
-    """Send the file to the backend and keep the outcome for this file."""
-    with st.spinner("Checking the scan and transcribing…"):
+def send(force: bool) -> bool:
+    """Send the file to the backend and keep the outcome for this file.
+
+    Returns False when the request failed (the error is already shown).
+    """
+    with st.spinner("Checking and saving the scan…"):
         try:
             outcome = client.upload_scan(
                 filename=uploaded.name,
                 content=uploaded.getvalue(),
                 content_type=uploaded.type or "application/octet-stream",
-                expected_student_id=student_id or None,
+                student_id=student_id,
+                instrument=instrument.value,
                 force=force,
             )
         except APIClientError as exc:
             st.session_state.pop("upload_outcome", None)
             st.error(str(exc))
-            return
+            return False
 
     st.session_state["upload_outcome"] = outcome
     st.session_state["upload_outcome_for"] = current
+    return True
 
 
-can_send = uploaded is not None and id_is_valid and not too_large
+outcome = st.session_state.get("upload_outcome")
 
-if st.button("Check and transcribe", type="primary", disabled=not can_send):
-    send(force=False)
+# once this file is saved, sending it again would save a second copy
+already_saved = outcome is not None and outcome["accepted"]
+
+can_send = (
+    uploaded is not None
+    and id_is_valid
+    and instrument is not None
+    and not too_large
+    and not already_saved
+)
+
+# rerun after sending so the button shows as disabled once the scan is saved
+if st.button("Check and save", type="primary", disabled=not can_send):
+    if send(force=False):
+        st.rerun()
 
 if uploaded is None:
     st.info("Choose a PDF or image to begin.")
     st.stop()
 
-outcome = st.session_state.get("upload_outcome")
+if not id_is_valid or instrument is None:
+    st.info("Enter the student ID and choose the writing task to continue.")
+    st.stop()
 
 if outcome is None:
     st.stop()
@@ -145,23 +181,22 @@ if not outcome["accepted"]:
 
     st.write(
         "Fix the scan and upload it again. If you are sure this file is "
-        "right, you can transcribe it anyway."
+        "right, you can save it anyway."
     )
 
-    if st.button("Transcribe anyway"):
-        send(force=True)
+    if st.button("Save anyway") and send(force=True):
         st.rerun()
 
     st.stop()
 
 result = outcome["result"]
 
-st.subheader("Transcription")
+st.subheader("Scan saved")
 show_checklist(checks.get("checks") or [])
 
 for error in checks.get("errors", []):
-    # only present when the teacher chose to transcribe anyway
-    st.error(f"Transcribed anyway: {error}")
+    # only present when the teacher chose to save anyway
+    st.error(f"Saved anyway: {error}")
 
 for warning in checks.get("warnings", []):
     st.warning(warning)
@@ -169,28 +204,13 @@ for warning in checks.get("warnings", []):
 if not checks.get("errors") and not checks.get("warnings"):
     st.success("The scan passed every check.")
 
-if result.get("is_mock"):
-    st.info(
-        "Mock OCR: no handwriting was recognized. Configure the OCR "
-        "service for real transcriptions."
-    )
+page_count = result.get("page_count") or 0
+st.write(
+    f"Saved {page_count} page{'s' if page_count != 1 else ''} for student "
+    f"{student_id} ({INSTRUMENT_LABELS[instrument]}). Open it in Writing "
+    "Review to transcribe and review it."
+)
 
-pages = result.get("pages") or []
-
-if not pages:
-    st.info("No pages were transcribed.")
-
-for page in pages:
-    st.markdown(f"**Page {page['page_number']}**")
-    text = page.get("transcription")
-
-    if text:
-        st.text_area(
-            f"Page {page['page_number']} transcription",
-            value=text,
-            height=150,
-            disabled=True,
-            label_visibility="collapsed",
-        )
-    else:
-        st.caption("No transcription returned for this page.")
+if st.button("Open in Writing Review", type="primary"):
+    st.session_state["selected_record_id"] = result["record_id"]
+    st.switch_page(REVIEW_PAGE)

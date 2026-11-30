@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 # local imports
 from .schemas import (
+    AIStatus,
     ReviewStatus,
     Submission,
     TeacherReview,
@@ -94,18 +95,29 @@ class MockClient:
         filename: str,
         content: bytes,
         content_type: str,
-        expected_student_id: str | None = None,
+        student_id: str,
+        instrument: str,
         force: bool = False,
     ) -> dict:
         # no backend in mock mode: the content checks cannot run, so say so
-        # instead of reporting that they passed
+        # instead of reporting that they passed. The scan is added to the
+        # in-memory list (as a placeholder page) so the flow can be tried.
+        record_id = f"upload-mock-{len(self._submissions) + 1}"
+        self._submissions[record_id] = Submission(
+            record_id=record_id,
+            student_id=student_id,
+            instrument=instrument,
+            num_pages=1,
+            ai_status=AIStatus.PENDING,
+        )
+
         return {
             "accepted": True,
             "upload_checks": {
                 "passed": True,
                 "errors": [],
                 "warnings": [
-                    "Mock mode: the scan was not checked or transcribed. "
+                    "Mock mode: the scan was not checked or saved. "
                     "Set API_BASE_URL to use the backend."
                 ],
                 "pages": [],
@@ -122,18 +134,13 @@ class MockClient:
                 ],
             },
             "result": {
+                "record_id": record_id,
                 "filename": filename,
                 "page_count": 1,
+                "student_id": student_id,
+                "instrument": instrument,
+                "forced": False,
                 "is_mock": True,
-                "status": "mock_only",
-                "pages": [
-                    {
-                        "page_number": 1,
-                        "transcription": "[SYNTHETIC MOCK] I lik my dog",
-                        "status": "mock_only",
-                        "model": "mock",
-                    }
-                ],
             },
             "message": None,
         }
