@@ -9,7 +9,7 @@ from pathlib import Path
 
 import fitz
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
@@ -60,6 +60,7 @@ MANIFEST_PATH = (
 )
 
 from app import review_priority
+from app.upload_checks import check_upload
 
 app = FastAPI(
     title="AC215 Handwriting Assessment API",
@@ -88,6 +89,8 @@ class TranscriptionResponse(BaseModel):
     status: str
     is_mock: bool
     model: str
+    # content checks run before OCR: passed, errors, warnings, pages
+    upload_checks: dict | None = None
 
 
 # --------------------------------------------------
@@ -437,7 +440,13 @@ def model_info():
     "/transcribe",
     response_model=TranscriptionResponse,
 )
-async def transcribe(file: UploadFile = File(...)):
+async def transcribe(
+    file: UploadFile = File(...),
+    # student the scan is for; when given, the printed ID label is checked
+    expected_student_id: str | None = Form(None),
+    # transcribe even if content checks found errors
+    force: bool = Form(False),
+):
     content = await file.read(MAX_UPLOAD_BYTES + 1)
 
     if not content:
@@ -453,6 +462,24 @@ async def transcribe(file: UploadFile = File(...)):
         )
 
     file_type, images = normalize_upload(content)
+
+    # check page content before sending anything to OCR
+    checks = check_upload(
+        [image for image, _ in images],
+        expected_student_id=expected_student_id,
+    )
+
+    if checks.errors and not force:
+        raise HTTPException(
+            422,
+            {
+                "message": (
+                    "The upload did not pass the content checks. Fix the "
+                    "scan, or resend with force=true to transcribe anyway."
+                ),
+                "upload_checks": checks.as_dict(),
+            },
+        )
 
     pages = []
 
@@ -480,6 +507,7 @@ async def transcribe(file: UploadFile = File(...)):
         status="mock_only" if mock else "completed",
         is_mock=mock,
         model=pages[0].model,
+        upload_checks=checks.as_dict(),
     )
 
 

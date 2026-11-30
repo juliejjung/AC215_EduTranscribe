@@ -16,8 +16,29 @@ def test_health():
     assert client.get("/health").json()["status"] == "ok"
 
 
+def written_page_png(seed=0, size=(850, 1100)):
+    """A page-sized image with ruled lines and pseudo-handwriting strokes."""
+    import random
+    from PIL import ImageDraw
+
+    rng = random.Random(seed)
+    image = Image.new("L", size, 255)
+    draw = ImageDraw.Draw(image)
+
+    for y in range(150, size[1] - 50, 45):
+        draw.line((50, y, size[0] - 50, y), fill=0, width=2)
+
+    for _ in range(160):
+        x, y = rng.randint(60, size[0] - 90), rng.randint(160, size[1] - 80)
+        draw.line((x, y, x + 10, y - 25, x + 22, y), fill=30, width=3)
+
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def test_mock_transcription():
-    response = client.post("/transcribe", files={"file": ("sample.png", png_bytes(), "image/png")})
+    response = client.post("/transcribe", files={"file": ("sample.png", written_page_png(), "image/png")})
     assert response.status_code == 200
     result = response.json()
     assert result["status"] == "mock_only"
@@ -36,11 +57,12 @@ def test_empty_image():
 
 
 def pdf_bytes(pages=2):
+    """Letter-size PDF with different pseudo-handwriting on each page."""
     import fitz
     doc = fitz.open()
     for i in range(pages):
-        p = doc.new_page(width=250, height=180)
-        p.insert_text((20, 40), f'Sample handwriting page {i + 1}')
+        p = doc.new_page(width=612, height=792)
+        p.insert_image(p.rect, stream=written_page_png(seed=i))
     data = doc.tobytes()
     doc.close()
     return data
