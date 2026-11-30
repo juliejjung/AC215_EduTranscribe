@@ -58,3 +58,59 @@ def test_additional_instruments_are_supported():
         )
 
         assert submission.instrument == Instrument(instrument)
+
+from core.display import latest_review_priority
+
+
+def test_priority_review_recommended():
+    runs = [{
+        "status": "completed",
+        "priority_score": 0.82,
+        "priority_flag": 1,
+        "priority_model_version": "review-priority-test",
+    }]
+
+    result = latest_review_priority(runs)
+
+    assert result["priority_flag"] is True
+    assert result["priority_score"] == 0.82
+
+
+def test_priority_review_not_recommended():
+    runs = [{
+        "status": "completed",
+        "priority_score": 0.31,
+        "priority_flag": 0,
+    }]
+
+    result = latest_review_priority(runs)
+
+    assert result["priority_flag"] is False
+    assert result["priority_score"] == 0.31
+
+
+def test_priority_not_assessed():
+    runs = [{
+        "status": "completed",
+        "priority_score": None,
+        "priority_flag": None,
+    }]
+
+    assert latest_review_priority(runs) is None
+
+
+def test_does_not_use_stale_priority():
+    runs = [
+        {
+            "status": "completed",
+            "priority_score": None,
+            "priority_flag": None,
+        },
+        {
+            "status": "completed",
+            "priority_score": 0.95,
+            "priority_flag": 1,
+        },
+    ]
+
+    assert latest_review_priority(runs) is None

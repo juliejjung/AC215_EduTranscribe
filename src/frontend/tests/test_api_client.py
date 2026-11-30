@@ -270,3 +270,72 @@ def test_transcribe_document_calls_backend(monkeypatch):
     assert captured["path"] == "/documents/synthetic_BEAVER/transcribe"
     assert captured["timeout"] == 180
     assert result["saved"] is True
+
+
+# ---------- OCR Review Priority History ----------
+
+
+def test_get_ocr_runs_success(client):
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "record_id": "synthetic-001",
+        "runs": [
+            {
+                "run_id": "run-001",
+                "status": "completed",
+                "priority_score": 0.82,
+                "priority_flag": 1,
+                "priority_model_version": "review-priority-test",
+            }
+        ],
+    }
+
+    with patch(
+        "core.api_client.requests.request",
+        return_value=response,
+    ) as mock_request:
+        runs = client.get_ocr_runs("synthetic-001")
+
+    assert len(runs) == 1
+    assert runs[0]["priority_score"] == 0.82
+    assert runs[0]["priority_flag"] == 1
+
+    assert (
+        mock_request.call_args.args[1]
+        == "http://localhost:8000/submissions/synthetic-001/runs"
+    )
+
+
+def test_get_ocr_runs_empty_history(client):
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+    response.json.return_value = {
+        "record_id": "synthetic-001",
+        "runs": [],
+    }
+
+    with patch(
+        "core.api_client.requests.request",
+        return_value=response,
+    ):
+        assert client.get_ocr_runs("synthetic-001") == []
+
+
+def test_get_ocr_runs_invalid_response(client):
+    response = Mock(spec=requests.Response)
+    response.status_code = 200
+    response.raise_for_status.return_value = None
+    response.json.return_value = {"unexpected": "format"}
+
+    with patch(
+        "core.api_client.requests.request",
+        return_value=response,
+    ):
+        with pytest.raises(
+            APIClientError,
+            match="Unable to load OCR history",
+        ):
+            client.get_ocr_runs("synthetic-001")
