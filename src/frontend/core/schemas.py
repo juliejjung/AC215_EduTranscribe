@@ -44,6 +44,9 @@ class Submission(BaseModel):
     ai_transcription: str | None = None
     ai_interpretation: str | None = None
 
+    # Backend score is tied to the current original OCR run.
+    priority_assessment: dict | None = None
+
     # teacher review (None until a review is saved)
     teacher_transcription: str | None = None
     teacher_interpretation: str | None = None

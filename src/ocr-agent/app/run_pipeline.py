@@ -1,10 +1,13 @@
 
 import argparse
+import hashlib
 import json
 import os
+from pathlib import Path
 
 from app.manifest_adapter import load_manifest
-from app.ocr_agent import transcribe_composition
+from app.ocr_agent import transcribe_composition, transcribe_service_composition
+from app.prompts import SYSTEM_PROMPT, build_user_prompt
 from app.run_experiment import run_experiment, save_experiment
 from app.schemas import OCRResult
 
@@ -42,6 +45,21 @@ def main():
 
     parser.add_argument("--limit", type=int, default=5)
     parser.add_argument("--model", default=None)
+    parser.add_argument("--ignore-case", action="store_true")
+    parser.add_argument("--ignore-punctuation", action="store_true")
+    parser.add_argument("--prompt-version", default=None)
+    parser.add_argument(
+        "--system-prompt-file",
+        help="Use a candidate system prompt for direct model calls",
+    )
+    parser.add_argument(
+        "--checkpoint-namespace",
+        help="Reuse the inference cache when extending an existing evaluation set",
+    )
+    parser.add_argument(
+        "--ocr-service-url",
+        help="Use an existing private OCR API with gcloud authentication",
+    )
     parser.add_argument(
         "--approved-external-processing",
         action="store_true",
@@ -52,6 +70,21 @@ def main():
 
     if args.limit < 1:
         parser.error("--limit must be at least 1")
+    if args.system_prompt_file and args.ocr_service_url:
+        parser.error("A custom system prompt requires direct model calls; the remote API accepts images and context")
+    if args.mode == "live" and args.ocr_service_url:
+        if not args.model or not args.prompt_version:
+            parser.error("A remote OCR service requires --model and --prompt-version metadata")
+
+    system_prompt = SYSTEM_PROMPT
+    if args.system_prompt_file:
+        system_prompt = Path(args.system_prompt_file).read_text(encoding="utf-8")
+        if not system_prompt.strip():
+            parser.error("The system prompt file is empty")
+
+    prompt_version = args.prompt_version or hashlib.sha256(
+        (system_prompt + "\n" + build_user_prompt()).encode("utf-8")
+    ).hexdigest()
 
     # Validate data and resolve paths
     samples = load_manifest(
@@ -88,21 +121,37 @@ def main():
         )
 
         def transcriber(paths):
+            if args.ocr_service_url:
+                return transcribe_service_composition(paths, args.ocr_service_url)
             return transcribe_composition(
                 paths,
                 model=model_version,
+                system_prompt=system_prompt,
             )
 
-        experiment_type = "hosted_llm"
+        experiment_type = "hosted_ocr_service" if args.ocr_service_url else "hosted_llm"
 
     results, summary = run_experiment(
         samples=samples,
         transcriber=transcriber,
         model_version=model_version,
-        prompt_version="ocr_prompt_v1",
+        prompt_version=prompt_version,
         dataset_version=args.dataset_version,
         experiment_type=experiment_type,
+        ignore_case=args.ignore_case,
+        checkpoint_dir=Path(args.output) / "checkpoints",
+        inference_endpoint=args.ocr_service_url,
+        ignore_punctuation=args.ignore_punctuation,
+        checkpoint_namespace=args.checkpoint_namespace,
     )
+
+    summary["inference_endpoint"] = args.ocr_service_url
+    summary["model_version_source"] = (
+        "caller_supplied_service_configuration" if args.ocr_service_url else "request"
+    )
+    summary["manifest_sha256"] = hashlib.sha256(
+        Path(args.manifest).read_bytes()
+    ).hexdigest()
 
     csv_path, json_path = save_experiment(
         results,
