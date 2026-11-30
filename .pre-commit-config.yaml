@@ -1,0 +1,20 @@
+# Checks that run on `git commit` (install once with `pre-commit install`).
+# CI runs the same Ruff check, so skipping hooks does not skip linting.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^src/data-processor/processor/README\.md$  # CRLF file
+      - id: end-of-file-fixer
+        exclude: ^src/data-processor/processor/README\.md$
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+        args: [--maxkb=1000]  # keeps scans and PDFs out of git
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.0  # keep in sync with the CI lint job
+    hooks:
+      - id: ruff
+        args: [--fix]
