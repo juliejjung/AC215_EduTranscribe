@@ -243,6 +243,69 @@ class HttpClient:
         response = self._get(f"/submissions/{record_id}")
         return self._parse_submission(response)
 
+    def get_ocr_runs(self, record_id: str) -> list[dict]:
+        """Retrieve historical OCR executions for a submission."""
+
+        response = self._get(
+            f"/submissions/{record_id}/runs"
+        )
+
+        if response.status_code != 200:
+            logger.error(
+                "Failed to retrieve OCR runs: endpoint=/submissions/%s/runs",
+                record_id
+            )
+            raise APIClientError(
+                "Unable to retrieve OCR history. Please try again later."
+            )
+
+        try:
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError("Expected OCR history object")
+
+            runs = data.get("runs")
+            if not isinstance(runs, list):
+                raise ValueError("Expected OCR runs list")
+
+            if not all(isinstance(run, dict) for run in runs):
+                raise ValueError("Invalid OCR run")
+
+            return runs
+
+        except (ValueError, TypeError) as exc:
+            logger.error(
+                "Invalid OCR history response"
+            )
+            raise APIClientError(
+                "Unable to load OCR history."
+            ) from exc
+
+
+        try:
+            data = response.json()
+
+            if not isinstance(data, dict):
+                raise ValueError("Expected OCR history object")
+
+            runs = data.get("runs")
+
+            if not isinstance(runs, list):
+                raise ValueError("Expected OCR runs list")
+
+            if not all(isinstance(run, dict) for run in runs):
+                raise ValueError("Invalid OCR run")
+
+            return runs
+
+        except (ValueError, TypeError) as exc:
+            logger.error(
+                "Invalid OCR history response"
+            )
+            raise APIClientError(
+                "Unable to load OCR history."
+            ) from exc
+
     def get_page_image(self, record_id: str, page: int) -> bytes:
         response = self._get(
             f"/submissions/{record_id}/pages/{page}"

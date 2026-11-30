@@ -7,6 +7,7 @@ from core.display import (
     AI_STATUS_LABELS,
     INSTRUMENT_LABELS,
     REVIEW_STATUS_LABELS,
+    latest_review_priority,
 )
 from core.navigation import DASHBOARD_PAGE
 from core.schemas import AIStatus, ReviewStatus, Submission, TeacherReview
@@ -265,6 +266,51 @@ with image_col:
 
 with review_col:
     st.subheader("AI Output")
+
+    # Show advisory classifier priority for the latest completed OCR run.
+    if isinstance(client, HttpClient):
+        try:
+            ocr_runs = client.get_ocr_runs(record_id)
+
+            # History is returned newest first by the backend.
+            latest_run = next(
+                (
+                    run for run in ocr_runs
+                    if run.get("status") == "completed"
+                ),
+                None,
+            )
+
+            st.markdown("#### AI Review Priority")
+
+            if latest_run is None or latest_run.get("priority_flag") is None:
+                st.caption("Priority not assessed.")
+
+            else:
+                priority_flag = bool(latest_run["priority_flag"])
+                priority_score = latest_run.get("priority_score")
+                model_version = latest_run.get("priority_model_version")
+
+                if priority_flag:
+                    st.warning("Priority review recommended")
+                else:
+                    st.info("Not prioritized by classifier")
+
+                if priority_score is not None:
+                    st.caption(
+                        f"Classifier score: {float(priority_score):.3f}"
+                    )
+
+                if model_version:
+                    st.caption(f"Classifier: {model_version}")
+
+                st.caption(
+                    "Advisory recommendation only. "
+                    "Teachers may review any submission."
+                )
+
+        except APIClientError:
+            st.caption("Review priority is currently unavailable.")
 
     # Allow OCR only when explicitly enabled.
     ocr_enabled = (

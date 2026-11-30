@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import logging
 import os
 import uuid
 from pathlib import Path
@@ -35,6 +36,8 @@ from app.database import (
 
 )
 
+
+logger = logging.getLogger(__name__)
 
 
 MAX_UPLOAD_BYTES = int(
@@ -841,6 +844,21 @@ async def transcribe_document(record_id: str):
             retrieved_context=retrieved_context,
         )
 
+        # Optional advisory review-priority prediction.
+        review_priority = None
+
+        if os.getenv("ENABLE_REVIEW_PRIORITY", "false").lower() == "true":
+            try:
+                from app.review_priority import predict_review_priority
+
+                review_priority = predict_review_priority(
+                    model_path=os.environ["REVIEW_PRIORITY_MODEL_PATH"],
+                    page_count=len(images),
+                    ocr_result=result,
+                )
+            except Exception:
+                logger.exception("Review-priority inference failed")
+
         # Extract actual OCR metadata.
         is_mock = bool(
             result.get("is_mock", False)
@@ -861,7 +879,19 @@ async def transcribe_document(record_id: str):
             needs_review=result.get("needs_review", False),
             is_mock=is_mock,
             model_version=model_version,
-        )
+            priority_score=(
+                review_priority["priority_score"]
+                if review_priority is not None else None
+    ),
+            priority_flag=(
+                review_priority["priority_flag"]
+                if review_priority is not None else None
+    ),
+            priority_model_version=(
+                review_priority["priority_model_version"]
+                if review_priority is not None else None
+    ),
+)
 
     except Exception as error:
         # Record failed executions without storing student text.
@@ -872,12 +902,13 @@ async def transcribe_document(record_id: str):
         raise
 
     return {
-        "record_id": record_id,
-        "run_id": run_id,
-        "page_count": len(images),
-        "ocr_result": result,
-        "saved": True,
-    }
+    "record_id": record_id,
+    "run_id": run_id,
+    "page_count": len(images),
+    "ocr_result": result,
+    "review_priority": review_priority,
+    "saved": True,
+}
 
 
 # --------------------------------------------------

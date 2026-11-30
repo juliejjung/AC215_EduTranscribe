@@ -479,6 +479,9 @@ def finalize_ocr_run(
     needs_review: bool,
     is_mock: bool = False,
     model_version: str | None = None,
+    priority_score: float | None = None,
+    priority_flag: bool | None = None,
+    priority_model_version: str | None = None,
 ):
     """
     Atomically save the historical OCR run and
@@ -501,6 +504,9 @@ def finalize_ocr_run(
                         needs_review = :needs_review,
                         is_mock = :is_mock,
                         model_version = :model_version,
+                        priority_score = :priority_score,
+                        priority_flag = :priority_flag,
+                        priority_model_version = :priority_model_version,
                         completed_at = CURRENT_TIMESTAMP,
                         error_message = NULL
                     WHERE run_id = :run_id
@@ -515,6 +521,12 @@ def finalize_ocr_run(
                     "needs_review": int(needs_review),
                     "is_mock": int(is_mock),
                     "model_version": model_version,
+                    "priority_score": priority_score,
+                    "priority_flag": (
+                        None if priority_flag is None
+                        else int(priority_flag)
+                    ),
+                    "priority_model_version": priority_model_version,
                 },
             )
 

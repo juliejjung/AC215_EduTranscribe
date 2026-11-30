@@ -1,6 +1,9 @@
 
 """Portable SQLAlchemy schema for AC215."""
 
+from sqlalchemy import Float
+
+
 from sqlalchemy import (
     MetaData,
     Table,
@@ -46,6 +49,9 @@ ocr_runs = Table(
     Column("run_id", Text, primary_key=True),
     Column("record_id", Text, nullable=False),
     Column("model_version", Text),
+    Column("priority_score", Float, nullable=True),
+    Column("priority_flag", Integer, nullable=True),
+    Column("priority_model_version", Text, nullable=True),
     Column("wandb_run_id", Text),
     Column("status", Text, nullable=False,
            server_default=text("'pending'")),

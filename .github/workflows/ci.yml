@@ -1,0 +1,120 @@
+name: AC215 CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - integration/full-pipeline
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests and coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Run backend tests with coverage
+        working-directory: src/backend
+        env:
+            PYTHONPATH: .
+            OCR_SERVICE_URL: ""
+        run: |
+          uv run --frozen --group dev python -m pytest \
+            --cov=app \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            -q
+
+      - name: Upload backend coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: src/backend/coverage.xml
+          if-no-files-found: warn
+
+  frontend:
+    name: Frontend tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Run frontend tests
+        working-directory: src/frontend
+        run: uv run --frozen --group dev python -m pytest -q
+
+  ocr-agent:
+    name: OCR agent tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Run OCR agent tests
+        working-directory: src/ocr-agent
+        run: |
+          uv run --frozen --package ocr-agent \
+            --group dev python -m pytest -q
+
+  data-processor:
+    name: Data processor tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Run preprocessing tests
+        working-directory: src/data-processor
+        env:
+          PYTHONPATH: "..:."
+        run: |
+          uv run --frozen --package data-processor \
+            --group dev python -m pytest -q
+
+  docker-config:
+    name: Docker Compose validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
