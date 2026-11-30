@@ -120,7 +120,7 @@ bash src/data-processor/deploy_job.sh --execute
 | Endpoint | Input and output |
 | --- | --- |
 | OCR `POST /transcribe-composition` | Multipart `files` in page order, up to 10 images. Returns JSON with `verbatim`, `adult_readable`, `description`, `uncertain_spans`, `notes`, and `needs_review`. |
-| Backend `POST /uploads` | Multipart `file` (PDF, PNG, JPEG or WEBP), `student_id` (6 digits), `instrument`, and optional `force`. Runs the scan checks, saves each page as a PNG under `UPLOAD_DIR/<record_id>/`, and returns the new `record_id` with the check results. Failed checks return 422 unless `force=true`. |
+| Backend `POST /uploads` | Multipart `file` (PDF, PNG, JPEG or WEBP), `student_id` (6 digits), `instrument`, and optional `force`. Runs the scan checks, saves each page as a PNG under `UPLOAD_DIR/<record_id>/`, and returns the new `record_id` with the check results. Failed checks return 422 unless `force=true`. The scan is recorded in the database and then appears in `/submissions` and `/documents` after the manifest records, with status `uploaded`; transcribe it with `POST /documents/{record_id}/transcribe`. |
 | Backend `POST /documents/{record_id}/transcribe` | Reads pages for a manifest record, runs OCR, saves the result, and returns the run ID and OCR output. |
 | Backend `GET /submissions/{record_id}/runs` | Returns OCR run history for the submission. |
 | Backend `POST /runs/{run_id}/reviews` | Saves a review using JSON with `transcription`, `interpretation`, and optional `notes` and `flagged`. |

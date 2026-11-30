@@ -343,7 +343,17 @@ UPLOAD_FORM = {"student_id": "101018", "instrument": "TEWL"}
 
 
 def use_upload_dir(tmp_path, monkeypatch):
-    from app import main
+    """Save uploads under tmp_path, with an empty database and no manifest."""
+    from app import database, main
+
+    for key in ("DATABASE_URL", "INSTANCE_UNIX_SOCKET", "DB_SCHEMA"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "assessment.db")
+    database.initialize_database()
+
+    out = tmp_path / "outputs"
+    monkeypatch.setattr(main, "DATA_OUTPUT_DIR", out)
+    monkeypatch.setattr(main, "MANIFEST_PATH", out / "reports" / "agent_input_manifest.csv")
 
     upload_dir = tmp_path / "uploads"
     monkeypatch.setattr(main, "UPLOAD_DIR", upload_dir)
@@ -498,3 +508,167 @@ def test_failed_save_leaves_no_partial_upload(tmp_path, monkeypatch):
 
     assert response.status_code == 500
     assert list(upload_dir.iterdir()) == []
+
+
+def test_upload_database_failure_removes_pages(tmp_path, monkeypatch):
+    from app import main
+
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+
+    def fail(**kwargs):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(main, "save_uploaded_document", fail)
+    response = upload("sample.png", written_page_png(), "image/png")
+
+    assert response.status_code == 500
+    assert list(upload_dir.iterdir()) == []
+
+
+# --------------------------------------------------
+# Uploaded scans appear alongside manifest records
+# --------------------------------------------------
+
+
+def write_manifest(tmp_path):
+    """A one-record manifest with one page, like the data processor's."""
+    import csv
+    import json
+
+    out = tmp_path / "outputs"
+    (out / "reports").mkdir(parents=True)
+    (out / "runs").mkdir()
+    (out / "runs" / "page.png").write_bytes(png_bytes())
+
+    with (out / "reports" / "agent_input_manifest.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=[
+            "record_id", "student_id", "instrument", "cohort",
+            "rendered_page_paths", "student_data_match_status",
+            "preprocessing_version",
+        ])
+        writer.writeheader()
+        writer.writerow({
+            "record_id": "101001_BEAVER",
+            "student_id": "101001",
+            "instrument": "BEAVER",
+            "cohort": "K",
+            "rendered_page_paths": json.dumps(["runs/page.png"]),
+            "student_data_match_status": "matched",
+            "preprocessing_version": "v1",
+        })
+
+
+def test_upload_is_listed_after_manifest_records(tmp_path, monkeypatch):
+    use_upload_dir(tmp_path, monkeypatch)
+    write_manifest(tmp_path)
+    record_id = upload("pages.pdf", pdf_bytes(), "application/pdf").json()["record_id"]
+
+    submissions = client.get("/submissions").json()
+    assert [item["record_id"] for item in submissions] == ["101001_BEAVER", record_id]
+    assert submissions[1]["student_id"] == "101018"
+    assert submissions[1]["instrument"] == "TEWL"
+    assert submissions[1]["num_pages"] == 2
+    assert submissions[1]["ai_status"] == "pending"
+
+    documents = client.get("/documents").json()
+    assert documents[1] == {
+        "record_id": record_id,
+        "instrument": "TEWL",
+        "num_pages": 2,
+        "match_status": "uploaded",
+        "preprocessing_version": "upload",
+    }
+
+    assert client.get(f"/submissions/{record_id}").json()["record_id"] == record_id
+
+
+def test_upload_page_images_are_served(tmp_path, monkeypatch):
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+    write_manifest(tmp_path)
+    result = upload("pages.pdf", pdf_bytes(), "application/pdf").json()
+
+    for number, path in enumerate(result["page_paths"], start=1):
+        response = client.get(f"/submissions/{result['record_id']}/pages/{number}")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/png"
+        assert response.content == (upload_dir / path).read_bytes()
+
+    assert client.get(f"/submissions/{result['record_id']}/pages/3").status_code == 404
+
+    # manifest pages are still read from DATA_OUTPUT_DIR
+    assert client.get("/submissions/101001_BEAVER/pages/1").content == png_bytes()
+
+
+def test_upload_can_be_transcribed_and_reviewed(tmp_path, monkeypatch):
+    from app import main
+
+    use_upload_dir(tmp_path, monkeypatch)
+    page = written_page_png()
+    record_id = upload("sample.png", page, "image/png").json()["record_id"]
+
+    ocr = AsyncMock(return_value={
+        "verbatim": "I lik dogs",
+        "adult_readable": "I like dogs",
+        "needs_review": True,
+        "is_mock": False,
+    })
+    monkeypatch.setattr(main, "call_composition_ocr", ocr)
+
+    response = client.post(f"/documents/{record_id}/transcribe")
+    assert response.status_code == 200
+
+    # OCR got the saved page, and no retrieved context (uploads have no cohort)
+    images = ocr.await_args.args[0]
+    assert [image for image, _ in images] == [page]
+    assert ocr.await_args.kwargs.get("retrieved_context") is None
+
+    saved = client.get(f"/submissions/{record_id}").json()
+    assert saved["ai_status"] == "completed"
+    assert saved["ai_transcription"] == "I lik dogs"
+
+    response = client.post(
+        f"/submissions/{record_id}/review",
+        json={"transcription": "I like dogs", "interpretation": "I like dogs"},
+    )
+    assert response.status_code == 200
+    assert client.get(f"/submissions/{record_id}").json()["teacher_transcription"] == "I like dogs"
+
+
+def test_uploads_work_without_a_manifest(tmp_path, monkeypatch):
+    use_upload_dir(tmp_path, monkeypatch)
+    assert client.get("/submissions").json() == []
+
+    record_id = upload("sample.png", written_page_png(), "image/png").json()["record_id"]
+    assert [item["record_id"] for item in client.get("/submissions").json()] == [record_id]
+
+
+def test_uploads_hidden_without_upload_dir(tmp_path, monkeypatch):
+    from app import main
+
+    use_upload_dir(tmp_path, monkeypatch)
+    write_manifest(tmp_path)
+    upload("sample.png", written_page_png(), "image/png")
+
+    monkeypatch.setattr(main, "UPLOAD_DIR", None)
+    assert [item["record_id"] for item in client.get("/submissions").json()] == ["101001_BEAVER"]
+
+
+def test_missing_manifest_without_upload_dir_is_unavailable(tmp_path, monkeypatch):
+    from app import main
+
+    use_upload_dir(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "UPLOAD_DIR", None)
+    assert client.get("/submissions").status_code == 503
+
+
+def test_uploads_are_never_retrieval_candidates():
+    from app.main import upload_manifest_row
+
+    row = upload_manifest_row({
+        "record_id": "upload-1", "student_id": "101018", "instrument": "TEWL",
+        "page_paths": "[]", "forced": 0, "created_at": "2026-11-30",
+    })
+
+    # retrieval needs a matched status and a shared, non-empty cohort
+    assert row["student_data_match_status"] != "matched"
+    assert row["cohort"] == ""
