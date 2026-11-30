@@ -558,5 +558,21 @@ def test_review_priority_classifier_integration(
 
     assert saved["ai_transcription"] == "I lik my dog"
     assert saved["ai_needs_review"] == 1
+    
+        # Verify classifier predictions are persisted with the OCR run.
+    history_response = client.get(
+        f"/submissions/{record_id}/runs"
+    )
+
+    assert history_response.status_code == 200
+
+    runs = history_response.json()["runs"]
+    assert len(runs) == 1
+
+    run = runs[0]
+
+    assert run["priority_score"] == pytest.approx(0.82)
+    assert run["priority_flag"] == 1
+    assert run["priority_model_version"] == "review-priority-test"
 
     mock_ocr.assert_awaited_once()

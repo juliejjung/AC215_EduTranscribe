@@ -879,7 +879,19 @@ async def transcribe_document(record_id: str):
             needs_review=result.get("needs_review", False),
             is_mock=is_mock,
             model_version=model_version,
-        )
+            priority_score=(
+                review_priority["priority_score"]
+                if review_priority is not None else None
+    ),
+            priority_flag=(
+                review_priority["priority_flag"]
+                if review_priority is not None else None
+    ),
+            priority_model_version=(
+                review_priority["priority_model_version"]
+                if review_priority is not None else None
+    ),
+)
 
     except Exception as error:
         # Record failed executions without storing student text.
@@ -896,7 +908,7 @@ async def transcribe_document(record_id: str):
     "ocr_result": result,
     "review_priority": review_priority,
     "saved": True,
-    }
+}
 
 
 # --------------------------------------------------
