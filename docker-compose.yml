@@ -22,8 +22,11 @@ services:
       MAX_PDF_PAGES: ${MAX_PDF_PAGES:-10}
       DATA_OUTPUT_DIR: /data/outputs
       DATABASE_PATH: /app/data/assessment.db
+      UPLOAD_DIR: /data/uploads
     volumes:
       - "${PRIVATE_OUTPUT_DIR:-./data/private/outputs}:/data/outputs:ro"
+      # page images of scans uploaded from the app (writable)
+      - "${PRIVATE_UPLOAD_DIR:-./data/private/uploads}:/data/uploads"
       - sqlite-data:/app/data
     depends_on:
       - ocr-agent

@@ -332,3 +332,169 @@ def test_composition_ocr_sends_retrieved_context(monkeypatch):
     assert context.encode("utf-8") in captured["body"]
 
     print("OCR multipart context test PASSED!")
+
+
+
+# --------------------------------------------------
+# POST /uploads: check a scan and save its pages
+# --------------------------------------------------
+
+UPLOAD_FORM = {"student_id": "101018", "instrument": "TEWL"}
+
+
+def use_upload_dir(tmp_path, monkeypatch):
+    from app import main
+
+    upload_dir = tmp_path / "uploads"
+    monkeypatch.setattr(main, "UPLOAD_DIR", upload_dir)
+    return upload_dir
+
+
+def saved_files(upload_dir):
+    if not upload_dir.exists():
+        return []
+    return sorted(
+        path.relative_to(upload_dir).as_posix()
+        for path in upload_dir.rglob("*")
+        if path.is_file()
+    )
+
+
+def upload(filename, content, mime, **form):
+    return client.post(
+        "/uploads",
+        data={**UPLOAD_FORM, **form},
+        files={"file": (filename, content, mime)},
+    )
+
+
+def test_transcribe_saves_nothing(tmp_path, monkeypatch):
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+    response = client.post("/transcribe", files={"file": ("sample.png", written_page_png(), "image/png")})
+
+    assert response.status_code == 200
+    assert saved_files(upload_dir) == []
+
+
+def test_upload_needs_upload_dir(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(main, "UPLOAD_DIR", None)
+    response = upload("sample.png", written_page_png(), "image/png")
+
+    assert response.status_code == 503
+
+
+def test_upload_saves_png_page(tmp_path, monkeypatch):
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+    page = written_page_png()
+    response = upload("sample.png", page, "image/png")
+
+    assert response.status_code == 201
+    result = response.json()
+    record_id = result["record_id"]
+
+    assert record_id.startswith("upload-")
+    assert result["student_id"] == "101018"
+    assert result["instrument"] == "TEWL"
+    assert result["page_count"] == 1
+    assert result["forced"] is False
+    assert result["page_paths"] == [f"{record_id}/page_001.png"]
+    assert saved_files(upload_dir) == result["page_paths"]
+    assert (upload_dir / record_id / "page_001.png").read_bytes() == page
+
+
+def test_upload_saves_every_pdf_page(tmp_path, monkeypatch):
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+    response = upload("pages.pdf", pdf_bytes(), "application/pdf")
+
+    assert response.status_code == 201
+    record_id = response.json()["record_id"]
+    assert saved_files(upload_dir) == [
+        f"{record_id}/page_001.png",
+        f"{record_id}/page_002.png",
+    ]
+
+
+def test_upload_saves_jpeg_as_upright_png(tmp_path, monkeypatch):
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+
+    # a landscape JPEG whose EXIF says to rotate it to portrait, as phones do
+    with Image.open(io.BytesIO(written_page_png())) as page:
+        landscape = page.convert("RGB").rotate(90, expand=True)
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buffer = io.BytesIO()
+    landscape.save(buffer, format="JPEG", exif=exif)
+
+    response = upload("photo.jpg", buffer.getvalue(), "image/jpeg", force="true")
+
+    assert response.status_code == 201
+    saved = upload_dir / response.json()["page_paths"][0]
+
+    with Image.open(saved) as image:
+        assert image.format == "PNG"
+        assert image.width < image.height
+
+
+def test_upload_requires_student_and_instrument(tmp_path, monkeypatch):
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+    page = written_page_png()
+
+    for form in (
+        {"instrument": "TEWL"},
+        {"student_id": "101018"},
+        {"student_id": "1010", "instrument": "TEWL"},
+        {"student_id": "101018", "instrument": "ESSAY"},
+    ):
+        response = client.post(
+            "/uploads",
+            data=form,
+            files={"file": ("sample.png", page, "image/png")},
+        )
+        assert response.status_code == 422, form
+
+    assert saved_files(upload_dir) == []
+
+
+def test_rejected_upload_is_not_saved(tmp_path, monkeypatch):
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+
+    # a tiny blank image fails the content checks
+    response = upload("blank.png", png_bytes(), "image/png")
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["upload_checks"]["errors"]
+    assert "save anyway" in response.json()["detail"]["message"]
+    assert saved_files(upload_dir) == []
+
+
+def test_forced_upload_is_saved(tmp_path, monkeypatch):
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+    response = upload("blank.png", png_bytes(), "image/png", force="true")
+
+    assert response.status_code == 201
+    result = response.json()
+    assert result["forced"] is True
+    assert result["upload_checks"]["errors"]
+    assert saved_files(upload_dir) == result["page_paths"]
+
+
+def test_failed_save_leaves_no_partial_upload(tmp_path, monkeypatch):
+    from app import main
+
+    upload_dir = use_upload_dir(tmp_path, monkeypatch)
+    real_page_as_png = main.page_as_png
+    calls = []
+
+    def fail_on_second_page(image, mime):
+        calls.append(mime)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        return real_page_as_png(image, mime)
+
+    monkeypatch.setattr(main, "page_as_png", fail_on_second_page)
+    response = upload("pages.pdf", pdf_bytes(), "application/pdf")
+
+    assert response.status_code == 500
+    assert list(upload_dir.iterdir()) == []

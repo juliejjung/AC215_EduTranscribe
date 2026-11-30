@@ -4,14 +4,16 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import uuid
 from pathlib import Path
+from typing import Literal
 
 import fitz
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
 import asyncio
 
@@ -55,6 +57,14 @@ DATA_OUTPUT_DIR = Path(
 
 MANIFEST_PATH = (
     DATA_OUTPUT_DIR / "reports" / "agent_input_manifest.csv"
+)
+
+# where uploaded scans' page images are saved: on Cloud Run, a writable
+# mount of the processed bucket's uploads/ folder. Unset, nothing is saved.
+UPLOAD_DIR = (
+    Path(os.environ["UPLOAD_DIR"]).resolve()
+    if os.getenv("UPLOAD_DIR")
+    else None
 )
 
 from app import review_priority
@@ -194,6 +204,64 @@ def normalize_upload(
             415,
             "File must be a valid PDF, PNG, JPEG or WEBP",
         ) from None
+
+
+# --------------------------------------------------
+# Saving uploaded pages
+# --------------------------------------------------
+
+# image modes PNG can store as they are; others are converted to RGB
+PNG_MODES = {"1", "L", "LA", "P", "RGB", "RGBA", "I"}
+
+
+def page_as_png(image: bytes, mime: str) -> bytes:
+    """Return the page as PNG bytes, upright, so every page is served alike."""
+
+    if mime == "image/png":
+        return image
+
+    with Image.open(io.BytesIO(image)) as opened:
+        # phone photos store their rotation in EXIF, which PNG drops
+        upright = ImageOps.exif_transpose(opened)
+
+        if upright.mode not in PNG_MODES:
+            upright = upright.convert("RGB")
+
+        buffer = io.BytesIO()
+        upright.save(buffer, format="PNG")
+
+    return buffer.getvalue()
+
+
+def save_upload_pages(
+    record_id: str,
+    images: list[tuple[bytes, str]],
+) -> list[str]:
+    """Save each page as UPLOAD_DIR/<record_id>/page_NNN.png.
+
+    Returns the page paths relative to UPLOAD_DIR. On failure, removes the
+    pages already written so no partial upload is left behind.
+    """
+
+    record_dir = UPLOAD_DIR / record_id
+    paths = []
+
+    try:
+        record_dir.mkdir(parents=True, exist_ok=False)
+
+        for number, (image, mime) in enumerate(images, start=1):
+            name = f"page_{number:03d}.png"
+            (record_dir / name).write_bytes(page_as_png(image, mime))
+            paths.append(f"{record_id}/{name}")
+
+    except (OSError, ValueError) as exc:
+        shutil.rmtree(record_dir, ignore_errors=True)
+        raise HTTPException(
+            500,
+            "Could not save the uploaded scan",
+        ) from exc
+
+    return paths
 
 
 # --------------------------------------------------
@@ -434,17 +502,18 @@ def model_info():
 # Direct file transcription
 # --------------------------------------------------
 
-@app.post(
-    "/transcribe",
-    response_model=TranscriptionResponse,
-)
-async def transcribe(
-    file: UploadFile = File(...),
-    # student the scan is for; when given, the printed ID label is checked
-    expected_student_id: str | None = Form(None),
-    # transcribe even if content checks found errors
-    force: bool = Form(False),
+async def read_and_check_upload(
+    file: UploadFile,
+    expected_student_id: str | None,
+    force: bool,
+    override_hint: str,
 ):
+    """Read, normalize and content-check an upload.
+
+    Returns (file_type, images, checks). Raises 422 with the check results
+    when the checks found errors and force is not set.
+    """
+
     content = await file.read(MAX_UPLOAD_BYTES + 1)
 
     if not content:
@@ -461,7 +530,6 @@ async def transcribe(
 
     file_type, images = normalize_upload(content)
 
-    # check page content before sending anything to OCR
     checks = check_upload(
         [image for image, _ in images],
         expected_student_id=expected_student_id,
@@ -473,11 +541,33 @@ async def transcribe(
             {
                 "message": (
                     "The upload did not pass the content checks. Fix the "
-                    "scan, or resend with force=true to transcribe anyway."
+                    f"scan, or resend with force=true to {override_hint}."
                 ),
                 "upload_checks": checks.as_dict(),
             },
         )
+
+    return file_type, images, checks
+
+
+@app.post(
+    "/transcribe",
+    response_model=TranscriptionResponse,
+)
+async def transcribe(
+    file: UploadFile = File(...),
+    # student the scan is for; when given, the printed ID label is checked
+    expected_student_id: str | None = Form(None),
+    # transcribe even if content checks found errors
+    force: bool = Form(False),
+):
+    # check page content before sending anything to OCR
+    file_type, images, checks = await read_and_check_upload(
+        file,
+        expected_student_id,
+        force,
+        override_hint="transcribe anyway",
+    )
 
     pages = []
 
@@ -505,6 +595,80 @@ async def transcribe(
         status="mock_only" if mock else "completed",
         is_mock=mock,
         model=pages[0].model,
+        upload_checks=checks.as_dict(),
+    )
+
+
+# --------------------------------------------------
+# Saving uploaded scans for the rest of the app
+# --------------------------------------------------
+
+# writing task types, matching the data processor's instrument keys
+Instrument = Literal["BEAVER", "TEWL", "WIAT", "ONEDAY", "PETS"]
+
+
+class UploadResponse(BaseModel):
+    record_id: str
+    filename: str
+    file_type: str
+    page_count: int
+    student_id: str
+    instrument: Instrument
+    # saved page images, relative to UPLOAD_DIR
+    page_paths: list[str]
+    # true when the teacher saved the scan despite failed checks
+    forced: bool
+    upload_checks: dict
+
+
+@app.post(
+    "/uploads",
+    response_model=UploadResponse,
+    status_code=201,
+)
+async def create_upload(
+    file: UploadFile = File(...),
+    # student the scan is for; the printed ID label must match it
+    student_id: str = Form(..., pattern=r"^\d{6}$"),
+    instrument: Instrument = Form(...),
+    # save even if content checks found errors
+    force: bool = Form(False),
+):
+    """Check a scan and save its pages so other pages can show it.
+
+    Transcription happens later, from the saved record.
+    """
+
+    if UPLOAD_DIR is None:
+        raise HTTPException(
+            503,
+            "Saving uploads is not configured (set UPLOAD_DIR)",
+        )
+
+    file_type, images, checks = await read_and_check_upload(
+        file,
+        student_id,
+        force,
+        override_hint="save anyway",
+    )
+
+    # "upload-" keeps these IDs apart from the data processor's record IDs
+    record_id = f"upload-{uuid.uuid4().hex}"
+    page_paths = await asyncio.to_thread(
+        save_upload_pages,
+        record_id,
+        images,
+    )
+
+    return UploadResponse(
+        record_id=record_id,
+        filename=Path(file.filename or "upload").name,
+        file_type=file_type,
+        page_count=len(page_paths),
+        student_id=student_id,
+        instrument=instrument,
+        page_paths=page_paths,
+        forced=bool(checks.errors),
         upload_checks=checks.as_dict(),
     )
 
