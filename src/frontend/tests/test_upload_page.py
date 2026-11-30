@@ -127,3 +127,13 @@ def test_mock_mode_upload_explains_nothing_was_checked(monkeypatch):
     assert not at.exception
     assert any("not checked or transcribed" in w.value for w in at.warning)
     assert any("Mock OCR" in i.value for i in at.info)
+
+
+def test_upload_instructions_are_available(monkeypatch):
+    at = open_upload(monkeypatch)
+
+    assert at.expander[0].label == "How to upload"
+    text = at.expander[0].markdown[0].value
+    assert "One student per upload" in text
+    assert "All pages in one PDF" in text
+    assert "HEIC" in text

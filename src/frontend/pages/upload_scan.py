@@ -24,6 +24,24 @@ st.warning(
     "Only upload work approved for processing by the external AI provider."
 )
 
+with st.expander("How to upload"):
+    st.markdown(
+        """
+- **One student per upload.** Upload a single student's writing, not a
+  whole class's scan.
+- **All pages in one PDF.** For writing with more than one page (such as
+  a front and back), scan them into one PDF. An image (PNG or JPEG) counts
+  as one page.
+- **iPhone photos:** HEIC photos are not accepted. Use a scanner app (for
+  example, Notes or Files → Scan Documents, which saves a PDF), or set
+  Settings → Camera → Formats → Most Compatible to take JPEG photos.
+- **A clear scan:** lay the page flat in good light, keep the whole page
+  in the frame, and make sure the printed student ID label is visible.
+- **Student ID:** enter it to check that the scan is labeled for the
+  right student.
+"""
+    )
+
 student_id = st.text_input(
     "Student ID (optional)",
     key="upload_student_id",
