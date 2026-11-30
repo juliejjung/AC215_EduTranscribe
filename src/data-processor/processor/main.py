@@ -12,14 +12,18 @@ import pandas as pd
 from functools import partial
 
 from .parallel import default_workers, parallel_map
+from .page_quality import OK, duplicate_pages
 from .pdf_processing import (
     Composition,
     find_compositions,
+    parse_filename,
     render_composition,
 )
-from .prepare_student_pdfs import prepare_student_pdfs
-from .student_data import attach_student_data
+from .prepare_student_pdfs import load_page_overrides, prepare_student_pdfs
+from .student_data import attach_student_data, known_student_ids
 
+
+PREPROCESSING_VERSION = "multi-cohort-v2.1"
 
 # folder names are relative to the input directory
 COHORTS = [
@@ -93,11 +97,14 @@ def process_composition(
     # read each source PDF once for both hashing and rendering
     source_bytes = [path.read_bytes() for path in composition.files]
 
+    page_measures = []
     rendered_pages = render_composition(
         composition=composition,
         output_dir=output_dir,
         source_bytes=source_bytes,
+        page_measures=page_measures,
     )
+    quality_flags = [flag for flag, _, _ in page_measures]
 
     source_file_names = []
 
@@ -146,9 +153,22 @@ def process_composition(
                 for path in rendered_pages
             ]
         ),
-        "preprocessing_version": (
-            "multi-cohort-v2.0"
+        # one flag per source page: ok, blank, mostly_dark, render_failed
+        "page_quality": json.dumps(quality_flags),
+        # share of each page covered by handwriting (not printed lines)
+        "page_handwriting_ink": json.dumps(
+            [round(ink, 5) for _, ink, _ in page_measures]
         ),
+        # [page, page] pairs that are the same scan; damaged pages ignored
+        "duplicate_page_pairs": json.dumps(
+            duplicate_pages(
+                [
+                    thumb if flag == OK else None
+                    for flag, _, thumb in page_measures
+                ]
+            )
+        ),
+        "preprocessing_version": PREPROCESSING_VERSION,
     }
 
 
@@ -224,9 +244,7 @@ def run_pipeline(
             len(composition.files) > 1
             for composition in compositions
         ),
-        "preprocessing_version": (
-            "multi-cohort-v2.0"
-        ),
+        "preprocessing_version": PREPROCESSING_VERSION,
     }
 
     with (
@@ -300,6 +318,302 @@ def remove_tree(path: Path) -> None:
     shutil.rmtree(path, onexc=ignore_missing)
 
 
+# Reasons a manifest record needs a person to check it
+# row - combined manifest row
+# multiple_copies - (cohort, student ID, instrument) found in more than one
+#   class scan
+# return - list of reason strings (empty if the record looks fine)
+def review_reasons(
+    row: pd.Series,
+    multiple_copies: set[tuple[str, str, str]],
+) -> list[str]:
+    reasons = []
+    status = row.get("student_data_match_status")
+
+    if status != "matched":
+        reasons.append(f"student_data_{status}")
+
+    sides = []
+
+    for uri in json.loads(row["source_files"]):
+        parsed = parse_filename(Path(uri).name)
+        sides.append((parsed or {}).get("side"))
+
+    if sides and all(
+        side is not None and side.lower() == "back" for side in sides
+    ):
+        reasons.append("back_pages_only")
+
+    quality = row.get("page_quality")
+    flags = json.loads(quality) if isinstance(quality, str) else []
+    damaged = sorted({flag for flag in flags if flag != OK})
+
+    if damaged:
+        reasons.append("damaged_pages:" + "+".join(damaged))
+
+    key = (
+        str(row["cohort"]),
+        str(row["student_id"]),
+        str(row["instrument"]).upper(),
+    )
+
+    if key in multiple_copies:
+        reasons.append("multiple_class_scans")
+
+    pairs = row.get("duplicate_page_pairs")
+
+    if isinstance(pairs, str) and json.loads(pairs):
+        reasons.append(
+            "duplicate_pages:"
+            + "+".join(f"{a}={b}" for a, b in json.loads(pairs))
+        )
+
+    return reasons
+
+
+# how many records the missing-content list shows at most
+MISSING_CONTENT_LIMIT = 50
+
+# records whose handwriting per character of reference text is below this
+# share of their peers' (same cohort and instrument) are listed
+MISSING_CONTENT_RATIO = 0.5
+
+# reference texts shorter than this are too short to compare
+MISSING_CONTENT_MIN_CHARS = 40
+
+
+# Rank records whose pages hold much less handwriting than their reference
+# text suggests (a page may be missing, damaged, or a duplicate)
+# combined - combined manifest
+# return - DataFrame of candidate records, most suspicious first
+def missing_content_candidates(combined: pd.DataFrame) -> pd.DataFrame:
+    columns = [
+        "cohort", "record_id", "student_id", "instrument",
+        "verbatim_chars", "number_of_rendered_pages", "handwriting_ink",
+        "ratio_to_peers", "rendered_page_paths",
+    ]
+
+    # rows kept from manifests older than this check have no ink column
+    if "page_handwriting_ink" not in combined:
+        return pd.DataFrame(columns=columns)
+
+    rows = combined[
+        (combined["student_data_match_status"] == "matched")
+        & combined["page_handwriting_ink"].notna()
+    ].copy()
+
+    rows["verbatim_chars"] = (
+        rows["verbatim_text"].fillna("").astype(str).str.strip().str.len()
+    )
+    rows = rows[rows["verbatim_chars"] >= MISSING_CONTENT_MIN_CHARS]
+
+    if rows.empty:
+        return pd.DataFrame(columns=columns)
+
+    rows["handwriting_ink"] = rows["page_handwriting_ink"].map(
+        lambda value: sum(json.loads(value))
+    )
+    ink_per_char = rows["handwriting_ink"] / rows["verbatim_chars"]
+    peers = ink_per_char.groupby(
+        [rows["cohort"], rows["instrument"]]
+    ).transform("median")
+    rows["ratio_to_peers"] = (ink_per_char / peers).round(3)
+    rows["handwriting_ink"] = rows["handwriting_ink"].round(5)
+
+    candidates = rows[rows["ratio_to_peers"] < MISSING_CONTENT_RATIO]
+    return candidates.sort_values("ratio_to_peers").head(
+        MISSING_CONTENT_LIMIT
+    )[columns]
+
+
+# Reasons a record is left out of the OCR training manifest
+# row - combined manifest row
+# review - reasons from review_reasons for this row
+# possibly_missing - True if the row is on the missing-content list
+# return - list of reason strings (empty if the record is clean and complete)
+def training_exclusion_reasons(
+    row: pd.Series,
+    review: list[str],
+    possibly_missing: bool,
+) -> list[str]:
+    reasons = list(review)
+
+    for column in ("verbatim_text", "adult_translation_text"):
+        value = row.get(column)
+
+        if not isinstance(value, str) or not value.strip():
+            reasons.append(f"missing_{column}")
+
+    if possibly_missing:
+        reasons.append("possible_missing_content")
+
+    return reasons
+
+
+# Write the OCR training manifest and the list of records left out of it
+# combined - combined manifest
+# report_dir - output_dir/reports
+# exclusions - record_id -> reasons from training_exclusion_reasons
+# return - (records kept, records excluded)
+#
+# ocr_training_manifest.csv has the same columns as the combined manifest,
+# with only records that are matched to the student data, have both the
+# verbatim and the adult translation text, have only ok pages, and have no
+# review reason or possible missing content. ocr_training_excluded.csv lists
+# every other record with its reasons.
+def write_training_manifest(
+    combined: pd.DataFrame,
+    report_dir: Path,
+    exclusions: dict[str, list[str]],
+) -> tuple[int, int]:
+    excluded = combined["record_id"].isin(
+        [record for record, reasons in exclusions.items() if reasons]
+    )
+    training = combined[~excluded]
+    excluded_rows = [
+        {
+            "cohort": row["cohort"],
+            "record_id": row["record_id"],
+            "student_id": row["student_id"],
+            "instrument": row["instrument"],
+            "reasons": ";".join(exclusions[row["record_id"]]),
+        }
+        for _, row in combined[excluded].iterrows()
+    ]
+
+    for name, frame in (
+        ("ocr_training_manifest.csv", training),
+        (
+            "ocr_training_excluded.csv",
+            pd.DataFrame(
+                excluded_rows,
+                columns=["cohort", "record_id", "student_id",
+                         "instrument", "reasons"],
+            ),
+        ),
+    ):
+        temporary = report_dir / f"{name}.tmp"
+        frame.to_csv(temporary, index=False)
+        temporary.replace(report_dir / name)
+
+    return len(training), len(excluded_rows)
+
+
+# Write review lists for records and pages that need a person, and the OCR
+# training manifest built from the same checks
+# combined - combined manifest
+# output_dir - pipeline output directory
+# report_dir - output_dir/reports
+# return - counts for the quality report: records_needing_review,
+#   ocr_training_records, ocr_training_excluded
+#
+# review_records.csv has one row per manifest record with a problem.
+# review_pages.csv has every page that OCR could not assign to a student,
+# with the path of its single-page PDF. review_missing_content.csv ranks
+# records that may be missing part of their response.
+def write_review_report(
+    combined: pd.DataFrame,
+    output_dir: Path,
+    report_dir: Path,
+) -> dict[str, int]:
+    multiple_copies = set()
+    page_rows = []
+
+    # prepared cohorts keep page logs next to their split PDFs
+    for cohort_name, run_directory in cohort_run_directories(combined).items():
+        prepared = output_dir / run_directory / cohort_name / "prepared"
+        copies_path = prepared / "multiple_copies.csv"
+        pages_path = prepared / "page_manifest.csv"
+
+        if copies_path.is_file():
+            copies = pd.read_csv(copies_path, dtype="string")
+
+            for _, copy in copies.iterrows():
+                multiple_copies.add(
+                    (
+                        cohort_name,
+                        str(copy["student_id"]),
+                        str(copy["instrument"]).upper(),
+                    )
+                )
+
+        if pages_path.is_file():
+            pages = pd.read_csv(pages_path, dtype="string").fillna("")
+            pages = pages[pages["status"].str.startswith("review")]
+
+            for _, page in pages.iterrows():
+                page_rows.append(
+                    {
+                        "cohort": cohort_name,
+                        "source_pdf": page["source_pdf"],
+                        "source_page": page["source_page"],
+                        "instrument": page["instrument"],
+                        "status": page["status"],
+                        "page_quality": page.get("page_quality", ""),
+                        "ocr_text": page["ocr_text"],
+                        "review_pdf": (
+                            Path(run_directory)
+                            / cohort_name
+                            / "prepared"
+                            / page["output_pdf"]
+                        ).as_posix(),
+                    }
+                )
+
+    record_rows = []
+    exclusions = {}
+    missing = missing_content_candidates(combined)
+    possibly_missing = set(missing["record_id"])
+
+    for _, row in combined.iterrows():
+        reasons = review_reasons(row, multiple_copies)
+        exclusions[row["record_id"]] = training_exclusion_reasons(
+            row, reasons, row["record_id"] in possibly_missing
+        )
+
+        if reasons:
+            record_rows.append(
+                {
+                    "cohort": row["cohort"],
+                    "record_id": row["record_id"],
+                    "student_id": row["student_id"],
+                    "instrument": row["instrument"],
+                    "reasons": ";".join(reasons),
+                    "source_files": row["source_files"],
+                }
+            )
+
+    temporary = report_dir / "review_missing_content.csv.tmp"
+    missing.to_csv(temporary, index=False)
+    temporary.replace(report_dir / "review_missing_content.csv")
+
+    for name, rows, columns in (
+        (
+            "review_records.csv",
+            record_rows,
+            ["cohort", "record_id", "student_id", "instrument",
+             "reasons", "source_files"],
+        ),
+        (
+            "review_pages.csv",
+            page_rows,
+            ["cohort", "source_pdf", "source_page", "instrument",
+             "status", "page_quality", "ocr_text", "review_pdf"],
+        ),
+    ):
+        temporary = report_dir / f"{name}.tmp"
+        pd.DataFrame(rows, columns=columns).to_csv(temporary, index=False)
+        temporary.replace(report_dir / name)
+
+    kept, left_out = write_training_manifest(combined, report_dir, exclusions)
+
+    return {
+        "records_needing_review": len(record_rows),
+        "ocr_training_records": kept,
+        "ocr_training_excluded": left_out,
+    }
+
+
 # marker file written into each run directory when the run starts
 STARTED_MARKER = "_started.json"
 
@@ -356,6 +670,8 @@ def prune_run_directories(
     return removed
 
 
+# page_overrides_path - optional CSV of manual page corrections (see
+#   load_page_overrides); skipped with a message if the file is missing
 # output_uri_prefix - optional URI that output_dir corresponds to
 #   (e.g. gs://processed-bucket/), used for prepared PDFs' source URIs
 # prune_runs - delete run output not referenced by the new manifest
@@ -370,8 +686,18 @@ def run_all_cohorts(
     cohorts: list[str] | None = None,
     prune_runs: bool = False,
     workers: int = 1,
+    page_overrides_path: Path | None = None,
 ) -> None:
     selected = select_cohorts(cohorts)
+
+    # a missing overrides file is fine: there may be nothing to correct yet
+    if page_overrides_path is not None and not page_overrides_path.is_file():
+        print(
+            f"No page overrides file at {page_overrides_path}; "
+            "using OCR results only.",
+            flush=True,
+        )
+        page_overrides_path = None
     input_dir = input_dir.resolve()
     output_dir = output_dir.resolve()
     student_data_path = (
@@ -467,6 +793,17 @@ def run_all_cohorts(
                 min_confidence=85,
                 psm=cohort["ocr_psm"],
                 workers=workers,
+                # OCR'd IDs must be students of this grade and cohort
+                known_ids=known_student_ids(
+                    student_data_path,
+                    grade=cohort["grade"],
+                    cohort=cohort["cohort"],
+                ),
+                page_overrides=(
+                    load_page_overrides(page_overrides_path, cohort_name)
+                    if page_overrides_path is not None
+                    else None
+                ),
             )
 
             composition_input = (
@@ -626,8 +963,15 @@ def run_all_cohorts(
         manifest_path
     )
 
+    review_counts = write_review_report(
+        combined=combined,
+        output_dir=output_dir,
+        report_dir=report_dir,
+    )
+
     # generate quality report with summary stats for all cohorts
     quality_report = {
+        **review_counts,
         "run_directory": str(
             run_dir.relative_to(output_dir)
         ),
@@ -654,9 +998,7 @@ def run_all_cohorts(
                 ].value_counts().items()
             )
         },
-        "preprocessing_version": (
-            "multi-cohort-v2.0"
-        ),
+        "preprocessing_version": PREPROCESSING_VERSION,
     }
 
     temporary_report = (
@@ -785,6 +1127,17 @@ def main() -> None:
         ),
     )
 
+    parser.add_argument(
+        "--page-overrides",
+        type=Path,
+        default=None,
+        help=(
+            "Optional CSV of manual page corrections with columns "
+            "cohort, source_pdf, source_page, student_id, side "
+            "(front, back, or skip). Ignored if the file does not exist."
+        ),
+    )
+
     args = parser.parse_args()
 
     run_all_cohorts(
@@ -798,6 +1151,7 @@ def main() -> None:
         cohorts=args.cohorts,
         prune_runs=args.prune_runs,
         workers=args.workers,
+        page_overrides_path=args.page_overrides,
     )
 
 

@@ -5,6 +5,7 @@ import pytest
 
 from processor.student_data import (
     attach_student_data,
+    known_student_ids,
     load_student_data,
     normalize_instrument,
     normalize_student_id,
@@ -174,3 +175,61 @@ def test_attach_normalizes_instrument_and_keeps_record_fields(workbook):
     assert json.loads(result[0]["matched_workbook_instruments"]) == ["Beaver"]
     # input records are not mutated
     assert "student_data_match_status" not in records[0]
+
+
+def write_duplicate_workbook(path, adult_texts):
+    rows = [
+        {
+            "ST_ID": "101013",
+            "grade": "G1",
+            "cohort": "K",
+            "instrument": "TEWL_SKA",
+            "ideas_rating": 4,
+            "verbatim_text": "i lik my dog",
+            "adult_translation_text": adult,
+        }
+        for adult in adult_texts
+    ]
+    pd.DataFrame(rows).to_excel(path, index=False)
+    return path
+
+
+def test_identical_duplicate_rows_count_as_one_match(tmp_path):
+    path = write_duplicate_workbook(tmp_path / "data.xlsx", ["I like my dog."] * 2)
+
+    [record] = attach_student_data(
+        [{"student_id": "101013", "instrument": "TEWL"}], path, "G1", "K"
+    )
+
+    assert record["student_data_match_status"] == "matched"
+    assert record["adult_translation_text"] == "I like my dog."
+    assert record["matched_student_data_source_row"] == 2
+
+
+def test_duplicate_rows_with_different_texts_stay_ambiguous(tmp_path):
+    path = write_duplicate_workbook(
+        tmp_path / "data.xlsx", ["I like my dog.", "I lick my dog."]
+    )
+
+    [record] = attach_student_data(
+        [{"student_id": "101013", "instrument": "TEWL"}], path, "G1", "K"
+    )
+
+    assert record["student_data_match_status"] == "ambiguous"
+    assert record["verbatim_text"] is None
+
+
+def test_known_student_ids_filters_grade_and_cohort(tmp_path):
+    path = tmp_path / "data.xlsx"
+    pd.DataFrame(
+        [
+            {"ST_ID": "101001", "grade": "G1", "cohort": "K", "instrument": "OneDay",
+             "ideas_rating": 1, "verbatim_text": "", "adult_translation_text": ""},
+            {"ST_ID": "101002", "grade": "G2", "cohort": "K", "instrument": "OneDay",
+             "ideas_rating": 1, "verbatim_text": "", "adult_translation_text": ""},
+            {"ST_ID": "101003", "grade": "G1", "cohort": "G2", "instrument": "OneDay",
+             "ideas_rating": 1, "verbatim_text": "", "adult_translation_text": ""},
+        ]
+    ).to_excel(path, index=False)
+
+    assert known_student_ids(path, "G1", "K") == {"101001"}

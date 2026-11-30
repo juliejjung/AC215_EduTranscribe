@@ -125,6 +125,10 @@ def fake_pipeline(monkeypatch):
                 {
                     "record_id": "101001_TEWL",
                     "student_id": "101001",
+                    "instrument": "TEWL",
+                    "source_files": '["101001_TEWL.pdf"]',
+                    "student_data_match_status": "matched",
+                    "page_quality": '["ok"]',
                     "rendered_page_paths": '["processed/images/p1.png"]',
                     "number_of_rendered_pages": 1,
                 }
@@ -132,6 +136,7 @@ def fake_pipeline(monkeypatch):
         ).to_csv(reports / "agent_input_manifest.csv", index=False)
 
     monkeypatch.setattr(main_module, "prepare_student_pdfs", fake_prepare)
+    monkeypatch.setattr(main_module, "known_student_ids", lambda *a, **k: set())
     monkeypatch.setattr(main_module, "run_pipeline", fake_run_pipeline)
     return calls
 
@@ -543,3 +548,186 @@ def test_run_pipeline_parallel_matches_sequential(tmp_path, monkeypatch):
         "gs://raw/101007_WIAT_Front.pdf",
         "gs://raw/101007_WIAT_Back.pdf",
     ]
+
+
+# review report
+
+from processor.main import review_reasons, write_review_report
+
+
+def manifest_row(**overrides):
+    row = {
+        "cohort": "Kindergarten_cohort_Grade_1",
+        "record_id": "Kindergarten_cohort_Grade_1_101001_ONEDAY",
+        "student_id": "101001",
+        "instrument": "ONEDAY",
+        "student_data_match_status": "matched",
+        "source_files": '["gs://p/101001_OneDay.pdf", "gs://p/101001_OneDay_Back.pdf"]',
+        "page_quality": '["ok", "ok"]',
+        "number_of_rendered_pages": 2,
+        "rendered_page_paths": (
+            '["runs/r1/Kindergarten_cohort_Grade_1/processed/images/p1.png"]'
+        ),
+    }
+    row.update(overrides)
+    return pd.Series(row)
+
+
+def test_clean_record_needs_no_review():
+    assert review_reasons(manifest_row(), set()) == []
+
+
+def test_review_reasons_cover_each_problem():
+    row = manifest_row(
+        student_data_match_status="missing",
+        source_files='["gs://p/106027_OneDay_Back.pdf"]',
+        page_quality='["mostly_dark", "ok", "blank"]',
+    )
+    multiple = {("Kindergarten_cohort_Grade_1", "101001", "ONEDAY")}
+
+    assert review_reasons(row, multiple) == [
+        "student_data_missing",
+        "back_pages_only",
+        "damaged_pages:blank+mostly_dark",
+        "multiple_class_scans",
+    ]
+
+
+def test_write_review_report_lists_records_and_pages(tmp_path):
+    prepared = tmp_path / "runs" / "r1" / "Kindergarten_cohort_Grade_1" / "prepared"
+    prepared.mkdir(parents=True)
+    pd.DataFrame(
+        [
+            {"source_pdf": "One Day/a.pdf", "source_page": 1, "instrument": "ONEDAY",
+             "student_id": "101001", "status": "accepted", "page_quality": "ok",
+             "ocr_text": "101001", "output_pdf": "students/101001_ONEDAY.pdf"},
+            {"source_pdf": "One Day/a.pdf", "source_page": 2, "instrument": "ONEDAY",
+             "student_id": "", "status": "review_no_id", "page_quality": "ok",
+             "ocr_text": "Golson [G1]", "output_pdf": "review/ONEDAY_source_0001_page_0002.pdf"},
+        ]
+    ).to_csv(prepared / "page_manifest.csv", index=False)
+    pd.DataFrame(
+        [{"student_id": "101001", "instrument": "ONEDAY",
+          "source_pdfs": "One Day/a.pdf;One Day/b.pdf", "kept_pdf": "One Day/a.pdf"}]
+    ).to_csv(prepared / "multiple_copies.csv", index=False)
+
+    combined = pd.DataFrame(
+        [manifest_row(), manifest_row(student_id="101002", record_id="x_101002",
+                                      student_data_match_status="ambiguous")]
+    )
+    report_dir = tmp_path / "reports"
+    report_dir.mkdir()
+
+    counts = write_review_report(combined, tmp_path, report_dir)
+
+    records = pd.read_csv(report_dir / "review_records.csv", dtype="string")
+    pages = pd.read_csv(report_dir / "review_pages.csv", dtype="string")
+    assert counts["records_needing_review"] == 2
+    assert records["reasons"].tolist() == ["multiple_class_scans", "student_data_ambiguous"]
+    assert pages["review_pdf"].tolist() == [
+        "runs/r1/Kindergarten_cohort_Grade_1/prepared/review/ONEDAY_source_0001_page_0002.pdf"
+    ]
+
+
+def test_duplicate_pages_are_a_review_reason():
+    row = manifest_row(duplicate_page_pairs="[[1, 2]]")
+
+    assert review_reasons(row, set()) == ["duplicate_pages:1=2"]
+
+
+from processor.main import missing_content_candidates
+
+
+def test_missing_content_lists_records_with_little_handwriting():
+    rows = []
+
+    for i in range(10):
+        rows.append(
+            manifest_row(
+                record_id=f"r{i}",
+                verbatim_text="x" * 200,
+                page_handwriting_ink="[0.01]",
+            )
+        )
+
+    # 102025-like: long reference text, almost no handwriting on page 2
+    rows.append(
+        manifest_row(
+            record_id="short",
+            verbatim_text="x" * 500,
+            page_handwriting_ink="[0.005, 0.0005]",
+        )
+    )
+    # unmatched or too-short references are not compared
+    rows.append(manifest_row(record_id="unmatched", student_data_match_status="missing",
+                             verbatim_text="x" * 500, page_handwriting_ink="[0.0]"))
+    rows.append(manifest_row(record_id="tiny", verbatim_text="x" * 10,
+                             page_handwriting_ink="[0.0]"))
+
+    candidates = missing_content_candidates(pd.DataFrame(rows))
+
+    assert candidates["record_id"].tolist() == ["short"]
+    assert candidates["ratio_to_peers"].iloc[0] == 0.22
+
+
+def test_missing_content_skips_manifests_without_ink():
+    candidates = missing_content_candidates(pd.DataFrame([manifest_row()]))
+
+    assert candidates.empty
+
+
+# OCR training manifest
+
+from processor.main import training_exclusion_reasons
+
+
+def test_clean_complete_record_is_kept_for_training():
+    row = manifest_row(verbatim_text="i lik dogs", adult_translation_text="I like dogs.")
+
+    assert training_exclusion_reasons(row, [], False) == []
+
+
+def test_training_exclusion_reasons():
+    row = manifest_row(verbatim_text="i lik dogs", adult_translation_text=float("nan"))
+
+    assert training_exclusion_reasons(row, ["damaged_pages:blank"], True) == [
+        "damaged_pages:blank",
+        "missing_adult_translation_text",
+        "possible_missing_content",
+    ]
+
+
+def test_write_review_report_writes_training_manifest(tmp_path):
+    report_dir = tmp_path / "reports"
+    report_dir.mkdir()
+    texts = {"verbatim_text": "i lik dogs", "adult_translation_text": "I like dogs."}
+    combined = pd.DataFrame(
+        [
+            manifest_row(record_id="clean", **texts),
+            manifest_row(record_id="damaged", page_quality='["ok", "blank"]', **texts),
+            manifest_row(record_id="no_adult", verbatim_text="i lik dogs",
+                         adult_translation_text=""),
+            manifest_row(record_id="unmatched", student_data_match_status="missing"),
+        ]
+    )
+
+    counts = write_review_report(combined, tmp_path, report_dir)
+
+    training = pd.read_csv(report_dir / "ocr_training_manifest.csv", dtype="string")
+    excluded = pd.read_csv(report_dir / "ocr_training_excluded.csv", dtype="string")
+    assert training["record_id"].tolist() == ["clean"]
+    # the training manifest keeps every manifest column
+    assert list(training.columns) == list(combined.columns)
+    assert dict(zip(excluded["record_id"], excluded["reasons"])) == {
+        "damaged": "damaged_pages:blank",
+        "no_adult": "missing_adult_translation_text",
+        "unmatched": (
+            "student_data_missing;missing_verbatim_text;"
+            "missing_adult_translation_text"
+        ),
+    }
+    assert counts == {
+        "records_needing_review": 2,
+        "ocr_training_records": 1,
+        "ocr_training_excluded": 3,
+    }

@@ -399,3 +399,312 @@ def test_parallel_ocr_matches_sequential_across_chunks(tmp_path, monkeypatch):
     assert [status for _, _, status in results[0][0]] == [
         "accepted", "accepted_back", "accepted", "accepted_back", "accepted_back",
     ]
+
+
+# checking OCR'd IDs against the student data
+
+from processor.prepare_student_pdfs import (
+    load_page_overrides,
+    resolve_student_id,
+    select_copies,
+)
+
+KNOWN = {"101001", "102006", "106027"}
+
+
+def test_known_id_is_kept():
+    assert resolve_student_id("101001", "accepted", "101001 Cottondale", KNOWN, 6) == (
+        "101001", "accepted",
+    )
+
+
+def test_leading_4_is_corrected_to_known_id():
+    # the printed "1" in 101001 was read as "4"
+    assert resolve_student_id("401001", "accepted", "401001 Cottondale", KNOWN, 6) == (
+        "101001", "accepted_corrected",
+    )
+
+
+def test_low_confidence_read_is_corrected():
+    # e.g. 102006, read as 402006 below the confidence threshold
+    text = "402006 ecor0eD ee Golson [G1] Bryan 2015-2016"
+    assert resolve_student_id(None, "review_low_confidence", text, KNOWN, 6) == (
+        "102006", "accepted_corrected",
+    )
+
+
+def test_low_confidence_exact_known_id_is_accepted():
+    assert resolve_student_id(None, "review_low_confidence", "106027 Sneads", KNOWN, 6) == (
+        "106027", "accepted_known_id",
+    )
+
+
+def test_unknown_id_goes_to_review():
+    assert resolve_student_id("999999", "accepted", "999999", KNOWN, 6) == (
+        None, "review_unknown_id",
+    )
+
+
+def test_two_known_ids_on_one_page_stay_in_review():
+    assert resolve_student_id(
+        None, "review_multiple_ids", "101001 102006", KNOWN, 6
+    ) == (None, "review_multiple_ids")
+
+
+def test_without_known_ids_ocr_result_is_unchanged():
+    assert resolve_student_id("401001", "accepted", "401001", None, 6) == (
+        "401001", "accepted",
+    )
+
+
+# choosing between copies of the same composition
+
+CLASS = Path("One Day/1st_GrandRidge_Nichols_OneDay.pdf")
+OTHER_CLASS = Path("One Day/Scan0001.pdf")
+COMBINED = Path("One Day/1st_ALL Students_OneDay_final.pdf")
+BACK_FILE = Path("One Day/104044_OneDay_Back.pdf")
+
+
+def test_clean_combined_copy_beats_damaged_class_copy():
+    # e.g. 104044: the class scan's pages are damaged, the combined scan's are not
+    grouped = {
+        ("104044", "OneDay", ""): [(CLASS, 7), (COMBINED, 216)],
+        ("104044", "OneDay", "_Back"): [(CLASS, 8), (COMBINED, 217)],
+    }
+    quality = {(CLASS, 7): "ok", (CLASS, 8): "mostly_dark"}
+
+    selected, skipped, multiple = select_copies(grouped, quality)
+
+    assert selected[("104044", "OneDay", "")] == [(COMBINED, 216)]
+    assert selected[("104044", "OneDay", "_Back")] == [(COMBINED, 217)]
+    assert skipped == {(CLASS, 7), (CLASS, 8)}
+    assert multiple == {}
+
+
+def test_class_copy_wins_when_both_are_clean():
+    grouped = {("101018", "OneDay", ""): [(COMBINED, 15), (CLASS, 3)]}
+
+    selected, skipped, _ = select_copies(grouped, {})
+
+    assert selected[("101018", "OneDay", "")] == [(CLASS, 3)]
+    assert skipped == {(COMBINED, 15)}
+
+
+def test_side_missing_from_best_copy_comes_from_another_copy():
+    # front only in the combined scan, back in its own file
+    grouped = {
+        ("102032", "OneDay", ""): [(COMBINED, 0)],
+        ("102032", "OneDay", "_Back"): [(BACK_FILE, 0), (COMBINED, 1)],
+    }
+
+    selected, skipped, multiple = select_copies(grouped, {})
+
+    assert selected[("102032", "OneDay", "")] == [(COMBINED, 0)]
+    assert selected[("102032", "OneDay", "_Back")] == [(BACK_FILE, 0)]
+    assert skipped == {(COMBINED, 1)}
+    assert multiple == {}
+
+
+def test_two_class_scans_keep_one_copy_and_are_reported():
+    # e.g. 102130 TEWL read from two different class scans
+    grouped = {("102130", "TEWL", ""): [(CLASS, 0), (OTHER_CLASS, 0)]}
+
+    selected, skipped, multiple = select_copies(grouped, {})
+
+    assert selected[("102130", "TEWL", "")] == [(CLASS, 0)]
+    assert skipped == {(OTHER_CLASS, 0)}
+    assert multiple == {("102130", "TEWL"): ([CLASS, OTHER_CLASS], CLASS)}
+
+
+# manual page overrides
+
+def write_overrides(path, rows):
+    with path.open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["cohort", "source_pdf", "source_page", "student_id", "side"])
+        writer.writerows(rows)
+    return path
+
+
+def test_load_page_overrides_keeps_only_the_cohort(tmp_path):
+    path = write_overrides(
+        tmp_path / "overrides.csv",
+        [
+            ["Kindergarten_cohort_Grade_1", "One Day/a.pdf", "3", "101001", "Front"],
+            ["Kindergarten_cohort_Grade_1", "One Day/a.pdf", "4", "", "skip"],
+            ["G2_cohort_Grade_3", "TEWL_KIT/b.pdf", "1", "101030", "back"],
+        ],
+    )
+
+    assert load_page_overrides(path, "Kindergarten_cohort_Grade_1") == {
+        ("One Day/a.pdf", 3): ("101001", "front"),
+        ("One Day/a.pdf", 4): (None, "skip"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("student_id", "side", "message"),
+    [("101001", "sideways", "front, back, or skip"), ("", "front", "student_id")],
+)
+def test_load_page_overrides_rejects_bad_rows(tmp_path, student_id, side, message):
+    path = write_overrides(
+        tmp_path / "overrides.csv",
+        [["G2_cohort_Grade_3", "TEWL_KIT/b.pdf", "1", student_id, side]],
+    )
+
+    with pytest.raises(ValueError, match=message):
+        load_page_overrides(path, "G2_cohort_Grade_3")
+
+
+@requires_tesseract
+def test_page_overrides_assign_and_skip_pages(tmp_path):
+    make_scan(
+        tmp_path / "input" / "TEWL_KIT" / "class.pdf",
+        [("unreadable",), ("back",), ("front", "102057"), ("back",)],
+    )
+    settings = cohort("G2_cohort_Grade_3")
+    output_dir = tmp_path / "output"
+
+    prepare_student_pdfs(
+        input_dir=tmp_path / "input",
+        output_dir=output_dir,
+        instrument_folders={"TEWL": "TEWL_KIT"},
+        id_box=settings["id_box"],
+        id_digits=6,
+        psm=settings["ocr_psm"],
+        page_overrides={
+            ("TEWL_KIT/class.pdf", 1): ("101030", "front"),
+            ("TEWL_KIT/class.pdf", 2): ("101030", "back"),
+            ("TEWL_KIT/class.pdf", 4): (None, "skip"),
+        },
+    )
+
+    with (output_dir / "page_manifest.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    students = sorted(p.name for p in (output_dir / "students").iterdir())
+
+    assert [row["status"] for row in rows] == [
+        "accepted_override", "accepted_override", "accepted", "skipped_override",
+    ]
+    assert students == ["101030_TEWL.pdf", "101030_TEWL_Back.pdf", "102057_TEWL.pdf"]
+    assert list((output_dir / "review").iterdir()) == []
+
+
+@requires_tesseract
+def test_misread_id_is_corrected_with_known_ids(tmp_path):
+    make_scan(
+        tmp_path / "input" / "TEWL_KIT" / "class.pdf",
+        [("front", "401030"), ("back",), ("front", "999999")],
+    )
+    settings = cohort("G2_cohort_Grade_3")
+    output_dir = tmp_path / "output"
+
+    prepare_student_pdfs(
+        input_dir=tmp_path / "input",
+        output_dir=output_dir,
+        instrument_folders={"TEWL": "TEWL_KIT"},
+        id_box=settings["id_box"],
+        id_digits=6,
+        psm=settings["ocr_psm"],
+        known_ids={"101030"},
+    )
+
+    with (output_dir / "page_manifest.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    students = sorted(p.name for p in (output_dir / "students").iterdir())
+
+    assert [(row["student_id"], row["status"]) for row in rows] == [
+        ("101030", "accepted_corrected"),
+        ("101030", "accepted_back"),
+        ("", "review_unknown_id"),
+    ]
+    assert students == ["101030_TEWL.pdf", "101030_TEWL_Back.pdf"]
+
+
+def test_damaged_sides_of_losing_copy_are_dropped():
+    # 104044 as scanned: the class scan has a black front and three blank
+    # backs; the combined scan has a clean front only
+    grouped = {
+        ("104044", "OneDay", ""): [(CLASS, 7), (COMBINED, 216)],
+        ("104044", "OneDay", "_Back"): [(CLASS, 8), (CLASS, 9), (CLASS, 10)],
+    }
+    quality = {
+        (CLASS, 7): "mostly_dark",
+        (CLASS, 8): "blank",
+        (CLASS, 9): "blank",
+        (CLASS, 10): "blank",
+    }
+
+    selected, skipped, _ = select_copies(grouped, quality)
+
+    assert selected == {("104044", "OneDay", ""): [(COMBINED, 216)]}
+    assert skipped == {(CLASS, 7), (CLASS, 8), (CLASS, 9), (CLASS, 10)}
+
+
+def test_only_copy_is_kept_even_if_damaged():
+    # 101018 TEWL: one scan, black front and blank back; nothing better exists
+    grouped = {
+        ("101018", "TEWL", ""): [(CLASS, 3)],
+        ("101018", "TEWL", "_Back"): [(CLASS, 4)],
+    }
+    quality = {(CLASS, 3): "mostly_dark", (CLASS, 4): "blank"}
+
+    selected, skipped, _ = select_copies(grouped, quality)
+
+    assert selected == grouped
+    assert skipped == set()
+
+
+def test_directly_read_copy_beats_corrected_copy():
+    # 102124: a low-confidence read in one class scan matched the ID that
+    # another class scan reads clearly
+    durham = Path("One Day/1st_Golson_Durham_OneDay.pdf")
+    plant = Path("One Day/1st_Golson_Plant_OneDay.pdf")
+    grouped = {("102124", "OneDay", ""): [(durham, 4), (plant, 2)]}
+    status = {(durham, 4): "accepted_known_id", (plant, 2): "accepted"}
+
+    selected, skipped, multiple = select_copies(grouped, {}, status)
+
+    assert selected[("102124", "OneDay", "")] == [(plant, 2)]
+    assert skipped == {(durham, 4)}
+    assert multiple[("102124", "OneDay")][1] == plant
+
+
+# handwritten "<ID> Back" marks
+
+from processor.prepare_student_pdfs import is_marked_back
+
+
+@pytest.mark.parametrize(
+    ("text", "marked"),
+    [
+        ("102032 back Ugh day then Sof home", True),
+        ("102138 Back :", True),
+        ("102138 2015-2016 Golson [G1] Bryan 2015-2016 Academic Writing", False),
+        ("102006 Golson [G1] Bryan backpack", False),
+        ("", False),
+    ],
+)
+def test_is_marked_back(text, marked):
+    assert is_marked_back(text) is marked
+
+
+@requires_tesseract
+def test_marked_back_page_is_not_a_second_front(tmp_path):
+    # 102032: the ALL scan has "102032 Back" handwritten on the back page,
+    # and the back is also scanned as its own file
+    folder = tmp_path / "input" / "TEWL_KIT"
+    make_scan(folder / "101030_TEWL_Back.pdf", [("back",)])
+    document = pymupdf.open()
+    page = document.new_page(width=612, height=792)
+    page.insert_text((72, 300), "My favorite game is soccer.", fontsize=14)
+    page.insert_text((30, 720), "101030 Back", fontsize=12, fontname="helv")
+    folder.mkdir(parents=True, exist_ok=True)
+    document.save(folder / "3rd_ALL Students_TEWL.pdf")
+    document.close()
+
+    rows, students = run_prepare(tmp_path, {"TEWL": "TEWL_KIT"})
+
+    statuses = {Path(r["source_pdf"]).name: r["status"] for r in rows}
+    assert statuses["3rd_ALL Students_TEWL.pdf"] == "skipped_duplicate"
+    assert students == ["101030_TEWL_Back.pdf"]
