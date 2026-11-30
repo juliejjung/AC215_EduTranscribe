@@ -94,6 +94,7 @@ class HttpClient:
         self,
         method: str,
         path: str,
+        allowed_statuses: tuple[int, ...] = (),
         **kwargs,
     ) -> requests.Response:
         # Do not log student data, review text, or credentials.
@@ -120,7 +121,9 @@ class HttpClient:
                 **kwargs,
 )
 
-            response.raise_for_status()
+            # statuses the caller handles itself (e.g. 422 upload checks)
+            if response.status_code not in allowed_statuses:
+                response.raise_for_status()
 
             elapsed = time.perf_counter() - start_time
 
@@ -338,6 +341,69 @@ class HttpClient:
         except ValueError as exc:
             raise APIClientError(
                 "The OCR result could not be verified."
+            ) from exc
+
+    def upload_scan(
+        self,
+        filename: str,
+        content: bytes,
+        content_type: str,
+        expected_student_id: str | None = None,
+        force: bool = False,
+    ) -> dict:
+        """Check an uploaded scan and transcribe it if it passes.
+
+        Returns {"accepted": bool, "upload_checks": {...}, "result": dict or
+        None, "message": str or None}. A scan that fails the content checks
+        (HTTP 422) is not an error here: the checks are returned so the
+        page can show them.
+        """
+
+        data = {"force": "true" if force else "false"}
+
+        if expected_student_id:
+            data["expected_student_id"] = expected_student_id
+
+        response = self._request(
+            "POST",
+            "/transcribe",
+            allowed_statuses=(422,),
+            files={"file": (filename, content, content_type)},
+            data=data,
+            timeout=300,
+        )
+
+        try:
+            body = response.json()
+
+            if response.status_code == 422:
+                detail = body.get("detail")
+
+                # 422s without upload checks are ordinary validation errors
+                if not isinstance(detail, dict) or "upload_checks" not in detail:
+                    raise ValueError("Unexpected validation error")
+
+                return {
+                    "accepted": False,
+                    "upload_checks": detail["upload_checks"],
+                    "result": None,
+                    "message": detail.get("message"),
+                }
+
+            if not isinstance(body, dict) or not isinstance(body.get("pages"), list):
+                raise ValueError("Unexpected transcription response")
+
+            return {
+                "accepted": True,
+                "upload_checks": body.get("upload_checks") or {},
+                "result": body,
+                "message": None,
+            }
+
+        except (ValueError, TypeError, AttributeError) as exc:
+            logger.error("API response validation failed: endpoint=/transcribe")
+            raise APIClientError(
+                "The server could not check this file. Please try again."
             ) from exc
 
     def _chat_json(self, method: str, path: str, field: str, field_type: type, **kwargs) -> dict:

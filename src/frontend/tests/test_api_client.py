@@ -339,3 +339,80 @@ def test_get_ocr_runs_invalid_response(client):
             match="Unable to load OCR history",
         ):
             client.get_ocr_runs("synthetic-001")
+
+# ---------- Upload scan ----------
+
+
+def upload_response(status, body):
+    response = Mock(spec=requests.Response)
+    response.status_code = status
+    response.json.return_value = body
+    if status >= 400 and status != 422:
+        error = requests.exceptions.HTTPError(response=response)
+        response.raise_for_status.side_effect = error
+    else:
+        response.raise_for_status.return_value = None
+    return response
+
+
+CHECKS_FAILED = {
+    "passed": False,
+    "errors": ["Page 2 is mostly black, so the scan is probably damaged. Rescan this page."],
+    "warnings": [],
+    "pages": [],
+}
+
+
+def test_upload_scan_sends_file_and_fields(client):
+    body = {"pages": [{"page_number": 1, "transcription": "I lik my dog"}],
+            "upload_checks": {"passed": True, "errors": [], "warnings": [], "pages": []}}
+
+    with patch("core.api_client.requests.request", return_value=upload_response(200, body)) as request:
+        outcome = client.upload_scan("scan.pdf", b"%PDF-", "application/pdf",
+                                     expected_student_id="101018", force=True)
+
+    method, url = request.call_args.args
+    kwargs = request.call_args.kwargs
+    assert (method, url) == ("POST", "http://localhost:8000/transcribe")
+    assert kwargs["files"] == {"file": ("scan.pdf", b"%PDF-", "application/pdf")}
+    assert kwargs["data"] == {"force": "true", "expected_student_id": "101018"}
+    assert outcome["accepted"] is True
+    assert outcome["result"] == body
+
+
+def test_upload_scan_without_student_id_sends_no_id(client):
+    body = {"pages": [], "upload_checks": {}}
+
+    with patch("core.api_client.requests.request", return_value=upload_response(200, body)) as request:
+        client.upload_scan("scan.png", b"png", "image/png")
+
+    assert request.call_args.kwargs["data"] == {"force": "false"}
+
+
+def test_upload_scan_returns_failed_checks_instead_of_raising(client):
+    body = {"detail": {"message": "The upload did not pass the content checks.",
+                       "upload_checks": CHECKS_FAILED}}
+
+    with patch("core.api_client.requests.request", return_value=upload_response(422, body)):
+        outcome = client.upload_scan("scan.pdf", b"%PDF-", "application/pdf")
+
+    assert outcome == {
+        "accepted": False,
+        "upload_checks": CHECKS_FAILED,
+        "result": None,
+        "message": "The upload did not pass the content checks.",
+    }
+
+
+def test_upload_scan_other_422_is_an_error(client):
+    body = {"detail": [{"loc": ["body", "file"], "msg": "Field required"}]}
+
+    with patch("core.api_client.requests.request", return_value=upload_response(422, body)):
+        with pytest.raises(APIClientError, match="could not check this file"):
+            client.upload_scan("scan.pdf", b"%PDF-", "application/pdf")
+
+
+def test_upload_scan_server_error_is_an_error(client):
+    with patch("core.api_client.requests.request", return_value=upload_response(415, {"detail": "Invalid"})):
+        with pytest.raises(APIClientError, match="could not complete"):
+            client.upload_scan("scan.pdf", b"bad", "application/pdf")

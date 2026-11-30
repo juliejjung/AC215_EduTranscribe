@@ -3,7 +3,7 @@ import streamlit as st
 
 # local imports
 from core.api_client import get_client
-from core.navigation import DASHBOARD_PAGE, REVIEW_PAGE
+from core.navigation import DASHBOARD_PAGE, REVIEW_PAGE, UPLOAD_PAGE
 
 st.set_page_config(
     page_title="Student Writing Review",
@@ -27,6 +27,12 @@ review_page = st.Page(
     icon="📝",
 )
 
+upload_page = st.Page(
+    UPLOAD_PAGE,
+    title="Upload Scan",
+    icon="⬆️",
+)
+
 processed_page = st.Page(
     "pages/processed_documents.py",
     title="Processed Documents",
@@ -36,7 +42,7 @@ processed_page = st.Page(
 # hide the default page menu so the sidebar shows only the dashboard;
 # Writing Review is opened from a dashboard row with st.switch_page
 page = st.navigation(
-    [dashboard_page, review_page, processed_page],
+    [dashboard_page, review_page, upload_page, processed_page],
     position="sidebar",
 )
 

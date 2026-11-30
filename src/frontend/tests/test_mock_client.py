@@ -95,3 +95,13 @@ def test_get_client(monkeypatch):
     client = get_client()
     assert isinstance(client, HttpClient)
     assert client.base_url == "http://api:8000"
+
+
+def test_mock_upload_says_checks_did_not_run():
+    from core.mock_client import MockClient
+
+    outcome = MockClient().upload_scan("scan.png", b"png", "image/png")
+
+    assert outcome["accepted"] is True
+    assert outcome["result"]["is_mock"] is True
+    assert "not checked" in outcome["upload_checks"]["warnings"][0]

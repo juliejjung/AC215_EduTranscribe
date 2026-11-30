@@ -89,6 +89,44 @@ class MockClient:
 
         return updated.model_copy()
 
+    def upload_scan(
+        self,
+        filename: str,
+        content: bytes,
+        content_type: str,
+        expected_student_id: str | None = None,
+        force: bool = False,
+    ) -> dict:
+        # no backend in mock mode: the content checks cannot run, so say so
+        # instead of reporting that they passed
+        return {
+            "accepted": True,
+            "upload_checks": {
+                "passed": True,
+                "errors": [],
+                "warnings": [
+                    "Mock mode: the scan was not checked or transcribed. "
+                    "Set API_BASE_URL to use the backend."
+                ],
+                "pages": [],
+            },
+            "result": {
+                "filename": filename,
+                "page_count": 1,
+                "is_mock": True,
+                "status": "mock_only",
+                "pages": [
+                    {
+                        "page_number": 1,
+                        "transcription": "[SYNTHETIC MOCK] I lik my dog",
+                        "status": "mock_only",
+                        "model": "mock",
+                    }
+                ],
+            },
+            "message": None,
+        }
+
 
 # Render text onto a lined, paper-like PNG image
 # title - small label at the top of the page
