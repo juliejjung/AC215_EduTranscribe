@@ -2,10 +2,11 @@
 """SQLite storage for AI predictions and teacher reviews."""
 
 import os
+import json
 import sqlite3
 import uuid
 from pathlib import Path
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.engine import URL
 
 from app.db_engine import create_database_engine
@@ -36,7 +37,7 @@ def get_connection():
 
 
 @lru_cache(maxsize=2)
-def get_cached_postgres_engine(database_key: str):
+def get_cached_postgres_engine(database_key: str, schema_key: str = ""):
     """Reuse one PostgreSQL engine within this process."""
 
     if database_key.startswith("cloudsql:"):
@@ -53,11 +54,11 @@ def get_sqlalchemy_engine():
     socket_path = os.getenv("INSTANCE_UNIX_SOCKET")
 
     if database_url:
-        return get_cached_postgres_engine(database_url)
+        return get_cached_postgres_engine(database_url, os.getenv("DB_SCHEMA", ""))
 
     if socket_path:
         return get_cached_postgres_engine(
-            f"cloudsql:{socket_path}"
+            f"cloudsql:{socket_path}", os.getenv("DB_SCHEMA", "")
     )
 
 
@@ -79,6 +80,11 @@ def initialize_database():
     engine = get_sqlalchemy_engine()
 
     try:
+        expected_schema = os.getenv("DB_SCHEMA", "")
+        if expected_schema and engine.dialect.name == "postgresql":
+            with engine.connect() as connection:
+                if connection.execute(text("SELECT current_schema()")).scalar() != expected_schema:
+                    raise ValueError("Configured isolated database schema does not exist")
         metadata.create_all(engine, checkfirst=True)
     finally:
         if engine.dialect.name == 'sqlite':
@@ -167,6 +173,9 @@ def save_ocr_result(
                     "model_version": model_version,
                 },
             )
+
+            conn.execute(text("UPDATE submissions SET current_ocr_run_id=NULL WHERE record_id=:record_id"),
+                         {"record_id": record_id})
 
     finally:
         if engine.dialect.name == 'sqlite':
@@ -271,7 +280,8 @@ def save_teacher_review(
                         teacher_transcription,
                         teacher_interpretation,
                         teacher_notes,
-                        review_status
+                        review_status,
+                        reviewed_at
                     )
                     VALUES (
                         :review_id,
@@ -280,7 +290,8 @@ def save_teacher_review(
                         :transcription,
                         :interpretation,
                         :notes,
-                        :review_status
+                        :review_status,
+                        :reviewed_at
                     )
                 """),
                 {
@@ -291,6 +302,7 @@ def save_teacher_review(
                     "interpretation": interpretation,
                     "notes": notes,
                     "review_status": status,
+                    "reviewed_at": reviewed_at,
                 },
             )
 
@@ -479,9 +491,7 @@ def finalize_ocr_run(
     needs_review: bool,
     is_mock: bool = False,
     model_version: str | None = None,
-    priority_score: float | None = None,
-    priority_flag: bool | None = None,
-    priority_model_version: str | None = None,
+    priority_assessment: dict | None = None,
 ):
     """
     Atomically save the historical OCR run and
@@ -504,9 +514,6 @@ def finalize_ocr_run(
                         needs_review = :needs_review,
                         is_mock = :is_mock,
                         model_version = :model_version,
-                        priority_score = :priority_score,
-                        priority_flag = :priority_flag,
-                        priority_model_version = :priority_model_version,
                         completed_at = CURRENT_TIMESTAMP,
                         error_message = NULL
                     WHERE run_id = :run_id
@@ -521,12 +528,6 @@ def finalize_ocr_run(
                     "needs_review": int(needs_review),
                     "is_mock": int(is_mock),
                     "model_version": model_version,
-                    "priority_score": priority_score,
-                    "priority_flag": (
-                        None if priority_flag is None
-                        else int(priority_flag)
-                    ),
-                    "priority_model_version": priority_model_version,
                 },
             )
 
@@ -577,6 +578,23 @@ def finalize_ocr_run(
                 },
             )
 
+            # Priority belongs to this OCR run and commits with the prediction.
+            priority = dict(priority_assessment or {"status": "not_scored", "score": None,
+                                                    "reason": "no_feature_metadata"})
+            priority["run_id"] = run_id
+            scored = priority["status"] == "scored"
+            conn.execute(text("""
+                UPDATE ocr_runs SET priority_score=:score, priority_flag=:flag,
+                    priority_model_version=:version, priority_assessment_json=:payload
+                WHERE run_id=:run_id AND record_id=:record_id
+            """), {"run_id": run_id, "record_id": record_id,
+                    "score": priority.get("score") if scored else None,
+                    "flag": int(priority["score"] >= priority["threshold"]) if scored else None,
+                    "version": priority.get("model_id") if scored else None,
+                    "payload": json.dumps(priority, allow_nan=False)})
+            conn.execute(text("UPDATE submissions SET current_ocr_run_id=:run WHERE record_id=:id"),
+                         {"run": run_id, "id": record_id})
+
         # engine.begin() commits both operations together.
         # Any exception rolls back the entire transaction.
 
@@ -598,6 +616,7 @@ def save_run_review(
     """Save a teacher review for a specific completed OCR run."""
 
     review_id = str(uuid.uuid4())
+    reviewed_at = datetime.now(timezone.utc).isoformat()
     engine = get_sqlalchemy_engine()
 
     try:
@@ -651,7 +670,8 @@ def save_run_review(
                         teacher_transcription,
                         teacher_interpretation,
                         teacher_notes,
-                        review_status
+                        review_status,
+                        reviewed_at
                     )
                     VALUES (
                         :review_id,
@@ -660,7 +680,8 @@ def save_run_review(
                         :transcription,
                         :interpretation,
                         :notes,
-                        :review_status
+                        :review_status,
+                        :reviewed_at
                     )
                 """),
                 {
@@ -671,6 +692,7 @@ def save_run_review(
                     "interpretation": interpretation,
                     "notes": notes,
                     "review_status": review_status,
+                    "reviewed_at": reviewed_at,
                 },
             )
 
@@ -750,42 +772,66 @@ def get_run_reviews(run_id: str):
 def get_relevant_teacher_reviews(
     record_id: str,
     limit: int = 3,
+    allowed_record_ids: list[str] | None = None,
 ) -> list[dict]:
     """
-    Retrieve previous edited teacher reviews as OCR context.
+    Retrieve the latest usable teacher feedback per other composition.
 
-    Excludes the current submission and flagged reviews.
+    Callers can restrict candidates to matching manifest metadata. Mock
+    predictions, current-document answers and superseded/flagged feedback
+    are excluded. Adult-only edits and notes-only feedback are retained.
     """
 
     limit = max(1, min(limit, 5))
+    if allowed_record_ids is not None and not allowed_record_ids:
+        return []
     engine = get_sqlalchemy_engine()
 
     try:
+        tie_breaker = "t.rowid" if engine.dialect.name == "sqlite" else "t.review_id"
+        scope = "AND t.record_id IN :allowed_record_ids" if allowed_record_ids is not None else ""
+        query = text(f"""
+            WITH latest_feedback AS (
+                SELECT
+                    t.review_id, t.run_id, t.record_id, t.reviewed_at,
+                    t.review_status,
+                    r.verbatim AS original_text,
+                    t.teacher_transcription AS corrected_text,
+                    r.adult_readable AS original_interpretation,
+                    t.teacher_interpretation AS corrected_interpretation,
+                    t.teacher_notes,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY t.record_id
+                        ORDER BY t.reviewed_at DESC, {tie_breaker} DESC
+                    ) AS feedback_rank
+                FROM teacher_reviews AS t
+                JOIN ocr_runs AS r
+                  ON t.run_id = r.run_id AND t.record_id = r.record_id
+                WHERE t.record_id != :record_id
+                  AND r.status = 'completed'
+                  AND r.is_mock = 0
+                  {scope}
+            )
+            SELECT review_id, run_id, record_id, original_text, corrected_text,
+                   original_interpretation, corrected_interpretation, teacher_notes
+            FROM latest_feedback
+            WHERE feedback_rank = 1
+              AND review_status IN ('edited', 'approved')
+              AND (
+                  COALESCE(corrected_text, '') != COALESCE(original_text, '')
+                  OR COALESCE(corrected_interpretation, '') != COALESCE(original_interpretation, '')
+                  OR TRIM(COALESCE(teacher_notes, '')) != ''
+              )
+            ORDER BY reviewed_at DESC, review_id DESC
+            LIMIT :limit
+        """)
+        parameters = {"record_id": record_id, "limit": limit}
+        if allowed_record_ids is not None:
+            query = query.bindparams(bindparam("allowed_record_ids", expanding=True))
+            parameters["allowed_record_ids"] = allowed_record_ids
         with engine.connect() as conn:
             rows = conn.execute(
-                text("""
-                    SELECT
-                        r.verbatim AS original_text,
-                        t.teacher_transcription AS corrected_text
-                    FROM teacher_reviews AS t
-                    JOIN ocr_runs AS r
-                      ON t.run_id = r.run_id
-                    WHERE t.record_id != :record_id
-                      AND t.review_status = 'edited'
-                      AND r.status = 'completed'
-                      AND r.is_mock = 0
-                      AND r.verbatim IS NOT NULL
-                      AND t.teacher_transcription IS NOT NULL
-                      AND t.teacher_transcription != r.verbatim
-                    ORDER BY
-                        t.reviewed_at DESC,
-                        t.review_id DESC
-                    LIMIT :limit
-                """),
-                {
-                    "record_id": record_id,
-                    "limit": limit,
-                },
+                query, parameters,
             ).mappings().all()
 
             return [dict(row) for row in rows]
@@ -793,3 +839,17 @@ def get_relevant_teacher_reviews(
     finally:
         if engine.dialect.name == "sqlite":
             engine.dispose()
+
+
+def get_submission_priority(record_id: str):
+    engine = get_sqlalchemy_engine()
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(text("""
+                SELECT r.priority_assessment_json FROM ocr_runs r
+                JOIN submissions s ON s.current_ocr_run_id=r.run_id AND s.record_id=r.record_id
+                WHERE s.record_id=:record_id AND r.status='completed'
+            """), {"record_id": record_id}).first()
+            return json.loads(row[0]) if row and row[0] else None
+    finally:
+        if engine.dialect.name == 'sqlite': engine.dispose()

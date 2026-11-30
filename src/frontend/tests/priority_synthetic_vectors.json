@@ -1,0 +1,86 @@
+[
+  {
+    "features": {
+      "page_count": 1,
+      "ocr_character_count": 100,
+      "uncertain_span_count": 0,
+      "ocr_needs_review": 0,
+      "ocr_word_count": 20,
+      "uncertainty_per_100_characters": 0.0,
+      "unclear_marker_count": 0,
+      "adult_character_count": 95,
+      "adult_to_verbatim_length_ratio": 0.95
+    },
+    "expected_score": 0.021069199490388404
+  },
+  {
+    "features": {
+      "page_count": 1,
+      "ocr_character_count": 20,
+      "uncertain_span_count": 2,
+      "ocr_needs_review": 1,
+      "ocr_word_count": 5,
+      "uncertainty_per_100_characters": 10.0,
+      "unclear_marker_count": 1,
+      "adult_character_count": 15,
+      "adult_to_verbatim_length_ratio": 0.75
+    },
+    "expected_score": 0.9962652541052847
+  },
+  {
+    "features": {
+      "page_count": 2,
+      "ocr_character_count": 800,
+      "uncertain_span_count": 3,
+      "ocr_needs_review": 1,
+      "ocr_word_count": 150,
+      "uncertainty_per_100_characters": 0.375,
+      "unclear_marker_count": 0,
+      "adult_character_count": 700,
+      "adult_to_verbatim_length_ratio": 0.875
+    },
+    "expected_score": 0.024889621554307413
+  },
+  {
+    "features": {
+      "page_count": 1,
+      "ocr_character_count": 0,
+      "uncertain_span_count": 0,
+      "ocr_needs_review": 0,
+      "ocr_word_count": 0,
+      "uncertainty_per_100_characters": 0.0,
+      "unclear_marker_count": 0,
+      "adult_character_count": 0,
+      "adult_to_verbatim_length_ratio": 0.0
+    },
+    "expected_score": 0.07197725871276112
+  },
+  {
+    "features": {
+      "page_count": 1,
+      "ocr_character_count": 45,
+      "uncertain_span_count": 5,
+      "ocr_needs_review": 1,
+      "ocr_word_count": 9,
+      "uncertainty_per_100_characters": 11.11111111111111,
+      "unclear_marker_count": 2,
+      "adult_character_count": 30,
+      "adult_to_verbatim_length_ratio": 0.6666666666666666
+    },
+    "expected_score": 0.9995825703814858
+  },
+  {
+    "features": {
+      "page_count": 2,
+      "ocr_character_count": 400,
+      "uncertain_span_count": 1,
+      "ocr_needs_review": 0,
+      "ocr_word_count": 70,
+      "uncertainty_per_100_characters": 0.25,
+      "unclear_marker_count": 0,
+      "adult_character_count": 390,
+      "adult_to_verbatim_length_ratio": 0.975
+    },
+    "expected_score": 0.001470485681021327
+  }
+]

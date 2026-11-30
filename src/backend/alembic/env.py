@@ -7,6 +7,7 @@ from alembic import context
 
 from app.db_engine import create_database_engine
 from app.models import metadata
+from app.chat_memory import metadata as chat_metadata
 
 
 config = context.config
@@ -15,7 +16,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Our existing SQLAlchemy table definitions.
-target_metadata = metadata
+target_metadata = [metadata, chat_metadata]
 
 
 def run_migrations_offline():

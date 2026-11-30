@@ -35,6 +35,7 @@ def client_and_record(tmp_path, monkeypatch):
     record = {
         "record_id": "synthetic-001",
         "student_id": "synthetic-student",
+        "cohort": "synthetic-cohort",
         "instrument": "BEAVER",
         "rendered_page_paths": json.dumps(["page.png"]),
         "student_data_match_status": "matched",
@@ -45,6 +46,7 @@ def client_and_record(tmp_path, monkeypatch):
         "DATA_OUTPUT_DIR",
         tmp_path,
     )
+    monkeypatch.setattr(main, "load_manifest", lambda: [record])
 
     monkeypatch.setattr(
         main,
@@ -270,6 +272,7 @@ def test_teacher_review_preserves_ai_prediction(
         {
             "original_ocr": "I lik my dog",
             "teacher_correction": "I like my dog",
+            "teacher_notes": "Corrected spelling",
         }
     ]
 
@@ -464,6 +467,7 @@ def test_teacher_edit_reaches_next_ocr_request(
         {
             "original_ocr": "I lik my dog",
             "teacher_correction": "I like my dog",
+            "teacher_notes": "Corrected spelling",
         }
     ]
 
@@ -478,10 +482,6 @@ def test_review_priority_classifier_integration(
 
     # Enable the feature for this test only.
     monkeypatch.setenv("ENABLE_REVIEW_PRIORITY", "true")
-    monkeypatch.setenv(
-        "REVIEW_PRIORITY_MODEL_PATH",
-        "/fake/model.joblib",
-    )
     monkeypatch.setenv("ENABLE_OCR_RETRIEVAL", "false")
 
     # Simulate an OCR response without calling the OCR service.
@@ -508,23 +508,20 @@ def test_review_priority_classifier_integration(
 
     captured = {}
 
-    def fake_predict_review_priority(
-        *, model_path, page_count, ocr_result
-    ):
-        captured["model_path"] = model_path
+    def fake_assess_result(page_count, ocr_result, *, enabled, memory_enabled):
+        assert enabled and not memory_enabled
         captured["page_count"] = page_count
         captured["ocr_result"] = ocr_result
 
         return {
-            "priority_score": 0.82,
-            "priority_flag": True,
-            "priority_model_version": "review-priority-test",
+            "status": "scored", "score": 0.82, "threshold": 0.5,
+            "model_id": "review-priority-test",
         }
 
     monkeypatch.setattr(
         review_priority,
-        "predict_review_priority",
-        fake_predict_review_priority,
+        "assess_result",
+        fake_assess_result,
     )
 
     # Execute the full FastAPI endpoint.
@@ -537,16 +534,12 @@ def test_review_priority_classifier_integration(
     body = response.json()
 
     # Verify the classifier was called correctly.
-    assert captured["model_path"] == "/fake/model.joblib"
     assert captured["page_count"] == 1
     assert captured["ocr_result"] == ocr_result
 
     # Verify the new classifier fields.
-    assert body["review_priority"] == {
-        "priority_score": 0.82,
-        "priority_flag": True,
-        "priority_model_version": "review-priority-test",
-    }
+    assert body["priority_assessment"]["score"] == 0.82
+    assert body["priority_assessment"]["run_id"] == body["run_id"]
 
     # Existing OCR output must remain unchanged.
     assert body["ocr_result"]["verbatim"] == "I lik my dog"
