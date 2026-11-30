@@ -1,5 +1,6 @@
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -21,6 +22,8 @@ import google.oauth2.id_token
 from app.database import (
     initialize_database,
     get_saved_submission,
+    get_submission_priority,
+    bootstrap_known_priorities,
     save_ocr_result,
     save_teacher_review,
     create_ocr_run,
@@ -56,6 +59,8 @@ DATA_OUTPUT_DIR = Path(
 MANIFEST_PATH = (
     DATA_OUTPUT_DIR / "reports" / "agent_input_manifest.csv"
 )
+
+from app import review_priority
 
 app = FastAPI(
     title="AC215 Handwriting Assessment API",
@@ -296,13 +301,24 @@ def format_teacher_context(
     examples = []
 
     for review in reviews:
-        original = review["original_text"]
-        corrected = review["corrected_text"]
+        example = {}
+        original = review.get("original_text")
+        corrected = review.get("corrected_text")
+        if original != corrected:
+            example.update(original_ocr=original, teacher_correction=corrected)
+        original_adult = review.get("original_interpretation")
+        corrected_adult = review.get("corrected_interpretation")
+        if original_adult != corrected_adult:
+            example.update(original_adult_readable=original_adult,
+                           teacher_interpretation=corrected_adult)
+        notes = (review.get("teacher_notes") or "").strip()
+        if notes:
+            example["teacher_notes"] = notes
+        if example:
+            examples.append(example)
 
-        examples.append({
-            "original_ocr": original,
-            "teacher_correction": corrected,
-        })
+    if not examples:
+        return None
 
     return json.dumps(
         examples,
@@ -400,6 +416,9 @@ def health():
         "status": "ok",
         "ocr_configured": bool(OCR_SERVICE_URL),
         "manifest_available": MANIFEST_PATH.is_file(),
+        "revision": os.getenv("K_REVISION"),
+        "review_priority_enabled": os.getenv("ENABLE_REVIEW_PRIORITY", "false").lower() == "true",
+        "review_priority_model_sha256": review_priority.MODEL_SHA,
     }
 
 
@@ -472,6 +491,12 @@ async def transcribe(file: UploadFile = File(...)):
 @app.on_event("startup")
 def startup():
     initialize_database()
+    if (os.getenv("ENABLE_REVIEW_PRIORITY", "false").lower() == "true"
+            and os.getenv("BOOTSTRAP_KNOWN_PRIORITIES", "false").lower() == "true"):
+        bootstrap_known_priorities()
+    if os.getenv("ENABLE_CHAT_MEMORY", "false").lower() == "true":
+        from app.chat_memory import initialize_chat_storage
+        initialize_chat_storage()
 
 
 # --------------------------------------------------
@@ -635,6 +660,10 @@ def to_submission(row: dict) -> dict:
         "student_id": row["student_id"],
         "instrument": row["instrument"],
         "num_pages": len(page_paths),
+        "priority_assessment": review_priority.for_submission(
+            get_submission_priority(record_id), saved, len(page_paths))
+            if os.getenv("ENABLE_REVIEW_PRIORITY", "false").lower() == "true"
+            else {"status": "not_scored", "score": None, "reason": "priority_disabled"},
         "ai_status": saved.get(
             "ai_status",
             "pending",
@@ -827,11 +856,24 @@ async def transcribe_document(record_id: str):
         # Retrieve previous teacher corrections only when
         # explicitly enabled for the test environment.
         retrieved_context = None
+        reviews = []
+        retrieval_enabled = os.getenv("ENABLE_OCR_RETRIEVAL", "false").lower() == "true"
 
-        if os.getenv("ENABLE_OCR_RETRIEVAL", "false").lower() == "true":
+        if retrieval_enabled:
+            # Match document metadata rather than blindly using global recency.
+            # Never retrieve benchmark references from manifest text columns.
+            candidates = [
+                item["record_id"] for item in load_manifest()
+                if item.get("record_id") != record_id
+                and item.get("student_data_match_status") == "matched"
+                and item.get("instrument") == row.get("instrument")
+                and row.get("cohort")
+                and item.get("cohort") == row.get("cohort")
+            ]
             reviews = get_relevant_teacher_reviews(
                 record_id=record_id,
                 limit=3,
+                allowed_record_ids=candidates,
             )
             retrieved_context = format_teacher_context(reviews)
 
@@ -852,6 +894,12 @@ async def transcribe_document(record_id: str):
             else "llm-ocr"
         )
 
+        priority_assessment = review_priority.assess_result(
+            len(images), result,
+            enabled=os.getenv("ENABLE_REVIEW_PRIORITY", "false").lower() == "true",
+            memory_enabled=retrieval_enabled,
+        )
+
         # Save the historical and latest results atomically.
         finalize_ocr_run(
             run_id=run_id,
@@ -861,6 +909,7 @@ async def transcribe_document(record_id: str):
             needs_review=result.get("needs_review", False),
             is_mock=is_mock,
             model_version=model_version,
+            priority_assessment=priority_assessment,
         )
 
     except Exception as error:
@@ -877,6 +926,16 @@ async def transcribe_document(record_id: str):
         "page_count": len(images),
         "ocr_result": result,
         "saved": True,
+        "priority_assessment": {**priority_assessment, "run_id": run_id},
+        "memory": {
+            "enabled": retrieval_enabled,
+            "retrieved_review_count": len(reviews),
+            "source_review_ids": [review["review_id"] for review in reviews],
+            "context_sha256": (
+                hashlib.sha256(retrieved_context.encode("utf-8")).hexdigest()
+                if retrieved_context else None
+            ),
+        },
     }
 
 
@@ -1015,3 +1074,13 @@ def list_run_reviews(run_id: str):
         "record_id": run["record_id"],
         "reviews": get_run_reviews(run_id),
     }
+
+
+from app.chat_routes import build_chat_router
+
+app.include_router(build_chat_router(
+    lambda record_id: get_record(record_id),
+    lambda record_id: get_saved_submission(record_id),
+    lambda: OCR_SERVICE_URL,
+    lambda: get_ocr_auth_headers(),
+))

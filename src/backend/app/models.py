@@ -102,3 +102,15 @@ Index(
     teacher_reviews.c.run_id,
     teacher_reviews.c.reviewed_at,
 )
+
+
+# Current OCR priority, bound to the exact historical run; no changes to review tables.
+submission_priorities = Table(
+    "submission_priorities", metadata,
+    Column("record_id", Text, primary_key=True),
+    Column("run_id", Text, ForeignKey("ocr_runs.run_id"), nullable=False),
+    Column("status", Text, nullable=False),
+    Column("payload_json", Text, nullable=False),
+    Column("updated_at", Text, server_default=text("CURRENT_TIMESTAMP")),
+    CheckConstraint("status IN ('scored', 'not_scored')", name="ck_submission_priority_status"),
+)

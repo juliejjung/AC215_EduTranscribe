@@ -277,6 +277,28 @@ class HttpClient:
                 "The OCR result could not be verified."
             ) from exc
 
+    def _chat_json(self, method: str, path: str, field: str, field_type: type, **kwargs) -> dict:
+        try:
+            result = self._request(method, path, **kwargs).json()
+            if not isinstance(result, dict) or not isinstance(result.get(field), field_type):
+                raise ValueError("Invalid chat response")
+            return result
+        except (ValueError, TypeError) as exc:
+            raise APIClientError("The server returned invalid conversation data.") from exc
+
+    def list_document_conversations(self, record_id: str) -> dict:
+        return self._chat_json("GET", f"/submissions/{record_id}/chat/conversations", "items", list)
+
+    def create_document_conversation(self, record_id: str) -> dict:
+        return self._chat_json("POST", f"/submissions/{record_id}/chat/conversations", "conversation_id", str)
+
+    def get_document_conversation(self, record_id: str, conversation_id: str) -> dict:
+        return self._chat_json("GET", f"/submissions/{record_id}/chat/conversations/{conversation_id}", "messages", list)
+
+    def send_document_question(self, record_id: str, conversation_id: str, *, request_id: str, message: str) -> dict:
+        return self._chat_json("POST", f"/submissions/{record_id}/chat/conversations/{conversation_id}/turns", "answer", str,
+                               json={"request_id": request_id, "message": message}, timeout=190)
+
     def submit_review(
         self,
         record_id: str,

@@ -75,7 +75,8 @@ st.warning(
     "by the external AI provider."
 )
 
-if st.button("Transcribe Document", type="primary"):
+if st.button("Transcribe Document", type="primary",
+             disabled=os.getenv("ENABLE_OCR_ACTION", "false").lower() != "true"):
     with st.spinner("Transcribing handwriting..."):
         try:
             response = requests.post(

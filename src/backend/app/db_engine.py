@@ -2,10 +2,11 @@
 """Database engine configuration for SQLite and PostgreSQL."""
 
 import os
+import re
 from pathlib import Path
 
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 
 
 def create_database_engine(database_url=None):
@@ -15,8 +16,15 @@ def create_database_engine(database_url=None):
         database_url = os.getenv("DATABASE_URL")
 
     socket_path = os.getenv("INSTANCE_UNIX_SOCKET")
+    schema = os.getenv("DB_SCHEMA", "")
+    if schema and (not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", schema)
+                   or schema.startswith("pg_") or schema == "public"):
+        raise ValueError("DB_SCHEMA must name a non-system PostgreSQL schema")
+    postgres_options = {"options": f"-csearch_path={schema}"} if schema else {}
 
     if database_url:
+        if schema and make_url(database_url).get_backend_name() != "postgresql":
+            raise ValueError("DB_SCHEMA is supported only for PostgreSQL")
         # Local PostgreSQL or another explicit database URL.
         engine = create_engine(
             database_url,
@@ -25,6 +33,7 @@ def create_database_engine(database_url=None):
             max_overflow=1,
             pool_timeout=30,
             pool_recycle=1800,
+            connect_args=postgres_options,
         )
 
     elif socket_path:
@@ -54,9 +63,12 @@ def create_database_engine(database_url=None):
             max_overflow=1,
             pool_timeout=30,
             pool_recycle=1800,
+            connect_args=postgres_options,
         )
 
     else:
+        if schema:
+            raise ValueError("DB_SCHEMA requires a configured PostgreSQL connection")
         # Local SQLite fallback.
         db_path = Path(
             os.getenv(

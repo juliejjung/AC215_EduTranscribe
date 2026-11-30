@@ -1,3 +1,4 @@
+from core.review_priority import assess, HIGH
 import os
 import streamlit as st
 from core.api_client import APIClientError, HttpClient
@@ -224,6 +225,10 @@ st.caption(
     f"AI status: {AI_STATUS_LABELS[submission.ai_status]} · "
     f"Review status: {REVIEW_STATUS_LABELS[submission.review_status]}"
 )
+if os.getenv("ENABLE_PRIORITY_REVIEW", "false").lower() == "true":
+    priority = assess(submission)
+    st.caption(f"Review priority: {priority.label}")
+
 
 # Show confirmation from a previously saved review
 saved_message = st.session_state.pop("review_saved_message", None)
@@ -272,15 +277,17 @@ with review_col:
         and os.getenv("ENABLE_OCR_ACTION", "false").lower() == "true"
     )
 
-    if ocr_enabled and submission.ai_status != AIStatus.COMPLETED:
+    if ocr_enabled:
         if st.button(
-            "Run OCR",
+            "Run OCR again" if submission.ai_status == AIStatus.COMPLETED else "Run OCR",
             type="primary",
             key=f"run_ocr_{record_id}",
+            disabled=has_unsaved_changes,
         ):
             try:
                 with st.spinner("Transcribing handwriting..."):
-                    client.transcribe_document(record_id)
+                    receipt = client.transcribe_document(record_id)
+                st.session_state[f"ocr_receipt_{record_id}"] = receipt
 
                 # Clear old review fields before refreshing.
                 for field in FIELDS:
@@ -290,6 +297,23 @@ with review_col:
 
             except APIClientError as exc:
                 st.error(f"OCR transcription failed. {exc}")
+
+        if has_unsaved_changes:
+            st.caption("Save your edits before running OCR again.")
+
+    receipt = st.session_state.get(f"ocr_receipt_{record_id}")
+    if receipt:
+        memory = receipt.get("memory", {})
+        if memory.get("enabled"):
+            count = memory.get("retrieved_review_count", 0)
+            st.caption(f"This OCR request used {count} saved teacher feedback example(s).")
+        else:
+            st.caption("Teacher feedback memory was off for this OCR request.")
+        with st.expander("Last OCR request details"):
+            result = receipt.get("ocr_result", {})
+            st.write("Prompt version:", result.get("prompt_version") or "Not reported")
+            st.write("Model:", result.get("model") or "Not reported")
+            st.write("Run:", receipt.get("run_id"))
 
     if submission.ai_status != AIStatus.COMPLETED:
         st.info(
@@ -363,3 +387,8 @@ with review_col:
         st.text(submission.ai_transcription)
         st.markdown("**Interpretation**")
         st.text(submission.ai_interpretation)
+
+
+if isinstance(client, HttpClient) and os.getenv("ENABLE_CHAT_MEMORY", "false").lower() == "true":
+    from core.document_chat import render_document_chat
+    render_document_chat(client, record_id, has_unsaved_changes)

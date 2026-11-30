@@ -25,6 +25,14 @@ __pycache__/
 src/backend/data/
 src/ocr-agent/samples/
 src/ocr-agent/outputs/
+# Private MS4 data and experiment results
+src/backend/app/priority_data/bootstrap25.json
+src/frontend/core/priority_data/review25_features.json
+src/frontend/tests/priority_score_fixtures.json
+docs/ms4/*.json
+
+# macOS metadata
+.DS_Store
 
 # DVC files
 .env

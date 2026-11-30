@@ -1,3 +1,5 @@
+import os
+from core.review_priority import assess, prioritize, HIGH, STANDARD, UNSCORED
 
 import pandas as pd
 import streamlit as st
@@ -18,6 +20,7 @@ from core.schemas import AIStatus, ReviewStatus
 st.title("📋 Class Dashboard")
 st.caption("Overview of student writing samples and their review progress.")
 
+priority_enabled = os.getenv("ENABLE_PRIORITY_REVIEW", "false").lower() == "true"
 client = st.session_state.client
 
 # Load submissions with API error handling
@@ -53,6 +56,11 @@ col2.metric(
 col3.metric("Ready for review", len(ready_for_review))
 col4.metric("Reviewed", len(reviewed))
 
+if priority_enabled:
+    high_count = sum(assess(s).label == HIGH for s in ready_for_review)
+    st.caption(f"{high_count} unreviewed samples marked High priority. Priority suggests what to review first; all writing remains available.")
+    submissions = prioritize(submissions)
+
 # Search and filters
 search_col, task_col, status_col = st.columns([2, 1, 1])
 
@@ -74,10 +82,13 @@ selected_review_statuses = status_col.multiselect(
     format_func=REVIEW_STATUS_LABELS.get,
 )
 
+selected_priorities = st.multiselect("Review priority", options=[HIGH, STANDARD, UNSCORED]) if priority_enabled else []
+
 filtered = [
     s
     for s in submissions
     if matches_search(s, search)
+    and (not selected_priorities or assess(s).label in selected_priorities)
     and (not selected_instruments or s.instrument in selected_instruments)
     and (
         not selected_review_statuses
@@ -135,6 +146,7 @@ table = pd.DataFrame(
             "Pages": s.num_pages,
             "AI status": AI_STATUS_LABELS[s.ai_status],
             "Review status": REVIEW_STATUS_LABELS[s.review_status],
+            **({"Review priority": assess(s).label} if priority_enabled else {}),
         }
         for s in displayed
     ]

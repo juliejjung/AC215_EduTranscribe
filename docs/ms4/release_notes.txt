@@ -1,0 +1,36 @@
+MS4 selected implementation
+
+Use original V5, gpt-6.1-terra, and cross-document OCR feedback disabled by default.
+Keep teacher reviews in persistent storage and enable document-scoped chat only
+when explicitly configured. Chat uses a saved OCR/review snapshot and ordered
+history; it never writes back an answer as a teacher correction.
+
+ENABLE_REVIEW_PRIORITY=true enables automatic nine-feature logistic scoring
+following composition OCR. Original output and its matching run-bound assessment
+commit atomically. The additive submission_priorities table requires normal
+application metadata initialization in the configured database schema. Teacher
+reviews remain separate. Unsupported/missing profiles, mock output or incomplete
+features are unscored. New results invalidate stale scores; failed OCR retains
+the last completed prediction. The numeric classifier artifact is JSON, not a
+pickle; its fixed threshold is 0.5 and its target is the CER>=15% error proxy.
+
+Frontend ENABLE_PRIORITY_REVIEW=true displays/filter/sorts suggestions. Explicit
+backend unscored results never fall back to a prior cache. New records do not
+require the private 25-record cache. OCR actions require ENABLE_OCR_ACTION=true.
+
+Validation evidence available at preparation time:
+- 50 backend tests, 45 frontend-related checks, and mocked rollout guards passed.
+- Private rollout preserved teacher reviews and chat snapshots, kept V5 unchanged,
+  and verified persisted assessments for 24/25 pilot records; one remained unscored.
+- PostgreSQL temporary-table checks exercised new-record API scoring and review
+  preservation with synthetic OCR replies, rollback and cleanup; zero model calls.
+- A fresh real-composition live OCR call through the new scoring path has not been
+  exercised. Production services have not been updated by the private rollout.
+- The classifier is a development candidate, not a guarantee of transcription
+  correctness. Reserved final evaluation remains outstanding.
+
+Private student images, references, per-record feature caches/review exports,
+cloud identifiers and detailed diagnostic results are excluded from this change.
+Optional BOOTSTRAP_KNOWN_PRIORITIES is private-pilot-only and should stay false in
+a clean deployment without the separately managed audited bootstrap asset.
+Experimental prompt variants and two-stage OCR are not part of this release.

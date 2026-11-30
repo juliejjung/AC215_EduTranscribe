@@ -35,6 +35,7 @@ def client_and_record(tmp_path, monkeypatch):
     record = {
         "record_id": "synthetic-001",
         "student_id": "synthetic-student",
+        "cohort": "synthetic-cohort",
         "instrument": "BEAVER",
         "rendered_page_paths": json.dumps(["page.png"]),
         "student_data_match_status": "matched",
@@ -45,6 +46,7 @@ def client_and_record(tmp_path, monkeypatch):
         "DATA_OUTPUT_DIR",
         tmp_path,
     )
+    monkeypatch.setattr(main, "load_manifest", lambda: [record])
 
     monkeypatch.setattr(
         main,
@@ -270,6 +272,7 @@ def test_teacher_review_preserves_ai_prediction(
         {
             "original_ocr": "I lik my dog",
             "teacher_correction": "I like my dog",
+            "teacher_notes": "Corrected spelling",
         }
     ]
 
@@ -464,5 +467,6 @@ def test_teacher_edit_reaches_next_ocr_request(
         {
             "original_ocr": "I lik my dog",
             "teacher_correction": "I like my dog",
+            "teacher_notes": "Corrected spelling",
         }
     ]

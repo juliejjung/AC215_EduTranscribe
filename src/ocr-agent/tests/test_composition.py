@@ -2,12 +2,15 @@
 from types import SimpleNamespace
 
 from PIL import Image
+import pytest
 
 from app import ocr_agent
 from app.schemas import OCRResult
 
 
-def test_multi_page_ocr(tmp_path, monkeypatch):
+@pytest.mark.parametrize("system_prompt", [None, "Synthetic candidate instructions"])
+@pytest.mark.parametrize("single_page", [False, True])
+def test_multi_page_ocr(tmp_path, monkeypatch, system_prompt, single_page):
 
     # Create two fake handwriting pages
     page_paths = []
@@ -56,9 +59,10 @@ def test_multi_page_ocr(tmp_path, monkeypatch):
     )
 
     # Run multi-page OCR
-    result = ocr_agent.transcribe_composition(
-        page_paths
-    )
+    if single_page:
+        result = ocr_agent.transcribe_image(page_paths[0], system_prompt=system_prompt)
+    else:
+        result = ocr_agent.transcribe_composition(page_paths, system_prompt=system_prompt)
 
     # Check structured output
     assert result.verbatim == "I lik my dog"
@@ -71,5 +75,8 @@ def test_multi_page_ocr(tmp_path, monkeypatch):
         if item["type"] == "input_image"
     ]
 
-    assert len(images) == 2
+    assert len(images) == (1 if single_page else 2)
     assert captured["store"] is False
+    assert captured["instructions"] == (
+        ocr_agent.SYSTEM_PROMPT if system_prompt is None else system_prompt
+    )
