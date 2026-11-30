@@ -1,7 +1,7 @@
 """initial AC215 schema
 
 Revision ID: 457801b6bab9
-Revises: 
+Revises:
 Create Date: 2026-11-09 12:28:23.384411
 
 """

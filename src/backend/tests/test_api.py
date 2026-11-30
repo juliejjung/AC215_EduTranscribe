@@ -151,13 +151,10 @@ def test_ocr_response_mapping():
 
 
 
-from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 from app.main import app
 
 def test_composition_ocr_mapping():
-    client = TestClient(app)
-
     fake_result = {
         "verbatim": "I lik my dog",
         "adult_readable": "I like my dog",
@@ -205,13 +202,11 @@ def test_composition_ocr_mapping():
 
 
 
-from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 
 
-from unittest.mock import patch
 
 from app.main import to_submission
 
@@ -248,7 +243,6 @@ def test_submission_includes_saved_ocr():
     assert result["review_status"] == "not_reviewed"
 
 
-from unittest.mock import patch
 import pytest
 
 
@@ -338,4 +332,3 @@ def test_composition_ocr_sends_retrieved_context(monkeypatch):
     assert context.encode("utf-8") in captured["body"]
 
     print("OCR multipart context test PASSED!")
-

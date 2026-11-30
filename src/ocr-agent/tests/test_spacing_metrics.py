@@ -3,7 +3,7 @@ import random
 import pytest
 from jiwer import wer
 
-from app.spacing_metrics import add_spacing_scores, evaluate_spacing, normalize
+from app.spacing_metrics import add_spacing_scores, evaluate_spacing
 
 
 @pytest.mark.parametrize("reference,prediction", [
