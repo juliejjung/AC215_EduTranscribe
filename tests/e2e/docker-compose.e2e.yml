@@ -1,0 +1,24 @@
+# Throwaway copy of the app for the end-to-end tests (tests/e2e/run.sh).
+# Layered on docker-compose.yml under its own project name, so it gets its
+# own database and upload volumes, starts with no student data, and runs on
+# other ports than the stack you use day to day.
+services:
+  backend:
+    ports: !override
+      - "127.0.0.1:18000:8000"
+    volumes: !override
+      # empty: no data-processor manifest, only scans the tests upload
+      - e2e-outputs:/data/outputs:ro
+      - e2e-uploads:/data/uploads
+      - sqlite-data:/app/data
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:18501:8501"
+    environment:
+      # show the Run OCR button in Writing Review
+      ENABLE_OCR_ACTION: "true"
+
+volumes:
+  e2e-outputs:
+  e2e-uploads:

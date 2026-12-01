@@ -9,6 +9,7 @@ repos:
       - id: end-of-file-fixer
         exclude: ^src/data-processor/processor/README\.md$
       - id: check-yaml
+        args: [--unsafe]  # syntax only; allows Compose tags such as !override
       - id: check-toml
       - id: check-added-large-files
         args: [--maxkb=1000]  # keeps scans and PDFs out of git
