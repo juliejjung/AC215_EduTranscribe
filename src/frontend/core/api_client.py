@@ -35,6 +35,27 @@ class ReviewClient(Protocol):
         review: TeacherReview,
     ) -> Submission: ...
 
+    def list_image_annotations(
+        self, record_id: str, page_number: int
+    ) -> list[dict]: ...
+
+    def create_image_annotation(
+        self,
+        record_id: str,
+        page_number: int,
+        x: int,
+        y: int,
+        note: str,
+    ) -> dict: ...
+
+    def update_image_annotation(
+        self, annotation_id: str, note: str
+    ) -> dict: ...
+
+    def delete_image_annotation(
+        self, annotation_id: str
+    ) -> bool: ...
+
 
 class APIClientError(Exception):
     """A safe, user-facing error for backend API failures."""
@@ -98,7 +119,6 @@ class HttpClient:
         **kwargs,
     ) -> requests.Response:
         # Do not log student data, review text, or credentials.
-        # Use a generic endpoint label instead of record IDs.
         endpoint = (
             "/submissions/review"
             if method == "POST"
@@ -107,7 +127,6 @@ class HttpClient:
 
         start_time = time.perf_counter()
 
-        # Preserve any existing headers while adding authentication.
         headers = dict(kwargs.pop("headers", {}) or {})
         headers.update(self._auth_headers())
 
@@ -119,9 +138,8 @@ class HttpClient:
                 timeout=request_timeout,
                 headers=headers,
                 **kwargs,
-)
+            )
 
-            # statuses the caller handles itself (e.g. 422 upload checks)
             if response.status_code not in allowed_statuses:
                 response.raise_for_status()
 
@@ -284,31 +302,6 @@ class HttpClient:
                 "Unable to load OCR history."
             ) from exc
 
-
-        try:
-            data = response.json()
-
-            if not isinstance(data, dict):
-                raise ValueError("Expected OCR history object")
-
-            runs = data.get("runs")
-
-            if not isinstance(runs, list):
-                raise ValueError("Expected OCR runs list")
-
-            if not all(isinstance(run, dict) for run in runs):
-                raise ValueError("Invalid OCR run")
-
-            return runs
-
-        except (ValueError, TypeError) as exc:
-            logger.error(
-                "Invalid OCR history response"
-            )
-            raise APIClientError(
-                "Unable to load OCR history."
-            ) from exc
-
     def get_page_image(self, record_id: str, page: int) -> bytes:
         response = self._get(
             f"/submissions/{record_id}/pages/{page}"
@@ -352,15 +345,7 @@ class HttpClient:
         instrument: str,
         force: bool = False,
     ) -> dict:
-        """Check an uploaded scan and save it if it passes.
-
-        A saved scan appears with the other writing samples and is
-        transcribed from Writing Review. Returns {"accepted": bool,
-        "upload_checks": {...}, "result": dict or None, "message": str or
-        None}; result holds the new record_id. A scan that fails the
-        content checks (HTTP 422) is not an error here: the checks are
-        returned so the page can show them.
-        """
+        """Check an uploaded scan and save it if it passes."""
 
         response = self._request(
             "POST",
@@ -388,7 +373,6 @@ class HttpClient:
             if response.status_code == 422:
                 detail = body.get("detail")
 
-                # 422s without upload checks are ordinary validation errors
                 if not isinstance(detail, dict) or "upload_checks" not in detail:
                     raise ValueError("Unexpected validation error")
 
@@ -415,27 +399,193 @@ class HttpClient:
                 "The server could not check this file. Please try again."
             ) from exc
 
-    def _chat_json(self, method: str, path: str, field: str, field_type: type, **kwargs) -> dict:
+    def _chat_json(
+        self, method: str, path: str, field: str, field_type: type, **kwargs
+    ) -> dict:
         try:
             result = self._request(method, path, **kwargs).json()
-            if not isinstance(result, dict) or not isinstance(result.get(field), field_type):
+            if (
+                not isinstance(result, dict)
+                or not isinstance(result.get(field), field_type)
+            ):
                 raise ValueError("Invalid chat response")
             return result
         except (ValueError, TypeError) as exc:
-            raise APIClientError("The server returned invalid conversation data.") from exc
+            raise APIClientError(
+                "The server returned invalid conversation data."
+            ) from exc
 
     def list_document_conversations(self, record_id: str) -> dict:
-        return self._chat_json("GET", f"/submissions/{record_id}/chat/conversations", "items", list)
+        return self._chat_json(
+            "GET",
+            f"/submissions/{record_id}/chat/conversations",
+            "items",
+            list,
+        )
 
     def create_document_conversation(self, record_id: str) -> dict:
-        return self._chat_json("POST", f"/submissions/{record_id}/chat/conversations", "conversation_id", str)
+        return self._chat_json(
+            "POST",
+            f"/submissions/{record_id}/chat/conversations",
+            "conversation_id",
+            str,
+        )
 
-    def get_document_conversation(self, record_id: str, conversation_id: str) -> dict:
-        return self._chat_json("GET", f"/submissions/{record_id}/chat/conversations/{conversation_id}", "messages", list)
+    def get_document_conversation(
+        self, record_id: str, conversation_id: str
+    ) -> dict:
+        return self._chat_json(
+            "GET",
+            f"/submissions/{record_id}/chat/conversations/{conversation_id}",
+            "messages",
+            list,
+        )
 
-    def send_document_question(self, record_id: str, conversation_id: str, *, request_id: str, message: str) -> dict:
-        return self._chat_json("POST", f"/submissions/{record_id}/chat/conversations/{conversation_id}/turns", "answer", str,
-                               json={"request_id": request_id, "message": message}, timeout=190)
+    def send_document_question(
+        self,
+        record_id: str,
+        conversation_id: str,
+        *,
+        request_id: str,
+        message: str,
+    ) -> dict:
+        return self._chat_json(
+            "POST",
+            f"/submissions/{record_id}/chat/conversations/{conversation_id}/turns",
+            "answer",
+            str,
+            json={"request_id": request_id, "message": message},
+            timeout=190,
+        )
+
+    # --------------------------------------------------------
+    # Handwriting image annotations
+    # --------------------------------------------------------
+
+    def list_image_annotations(
+        self,
+        record_id: str,
+        page_number: int,
+    ) -> list[dict]:
+        """Retrieve saved annotations for one handwriting page."""
+        response = self._request(
+            "GET",
+            f"/submissions/{record_id}/annotations",
+            params={"page_number": page_number},
+        )
+
+        try:
+            data = response.json()
+            annotations = (
+                data.get("annotations")
+                if isinstance(data, dict)
+                else None
+            )
+
+            if not isinstance(annotations, list) or not all(
+                isinstance(item, dict) for item in annotations
+            ):
+                raise ValueError("Invalid annotations response")
+
+            return annotations
+
+        except (ValueError, TypeError) as exc:
+            logger.error(
+                "API response validation failed: endpoint=/submissions/annotations"
+            )
+            raise APIClientError(
+                "The server returned invalid annotation data. Please try again."
+            ) from exc
+
+    def create_image_annotation(
+        self,
+        record_id: str,
+        page_number: int,
+        x: int,
+        y: int,
+        note: str,
+    ) -> dict:
+        """Save a new annotation at an image coordinate."""
+        response = self._request(
+            "POST",
+            f"/submissions/{record_id}/annotations",
+            json={
+                "page_number": page_number,
+                "x": x,
+                "y": y,
+                "note": note,
+            },
+        )
+
+        try:
+            data = response.json()
+            if not isinstance(data, dict) or not data.get("annotation_id"):
+                raise ValueError("Invalid annotation response")
+            return data
+
+        except (ValueError, TypeError) as exc:
+            logger.error(
+                "API response validation failed: endpoint=/submissions/annotations"
+            )
+            raise APIClientError(
+                "The server could not confirm that the annotation was saved."
+            ) from exc
+
+    def update_image_annotation(
+        self,
+        annotation_id: str,
+        note: str,
+    ) -> dict:
+        """Update the text of an existing annotation."""
+        response = self._request(
+            "PATCH",
+            f"/annotations/{annotation_id}",
+            json={"note": note},
+        )
+
+        try:
+            data = response.json()
+            if (
+                not isinstance(data, dict)
+                or data.get("annotation_id") != annotation_id
+            ):
+                raise ValueError("Invalid annotation response")
+            return data
+
+        except (ValueError, TypeError) as exc:
+            logger.error(
+                "API response validation failed: endpoint=/annotations"
+            )
+            raise APIClientError(
+                "The server could not confirm that the annotation was updated."
+            ) from exc
+
+    def delete_image_annotation(
+        self,
+        annotation_id: str,
+    ) -> bool:
+        """Delete an existing annotation."""
+        response = self._request(
+            "DELETE",
+            f"/annotations/{annotation_id}",
+        )
+
+        try:
+            data = response.json()
+            if (
+                not isinstance(data, dict)
+                or not isinstance(data.get("deleted"), bool)
+            ):
+                raise ValueError("Invalid delete response")
+            return data["deleted"]
+
+        except (ValueError, TypeError) as exc:
+            logger.error(
+                "API response validation failed: endpoint=/annotations"
+            )
+            raise APIClientError(
+                "The server returned an invalid annotation deletion response."
+            ) from exc
 
     def submit_review(
         self,
@@ -450,8 +600,58 @@ class HttpClient:
 
         return self._parse_submission(response)
 
+class HybridClient:
+    """Use synthetic data locally and persist annotations via API."""
+
+    def __init__(self, mock_client, annotation_client):
+        self.mock = mock_client
+        self.annotations = annotation_client
+
+    def __getattr__(self, name):
+        return getattr(self.mock, name)
+
+    def list_image_annotations(self, record_id, page_number):
+        return self.annotations.list_image_annotations(
+            record_id, page_number
+        )
+
+    def create_image_annotation(
+        self, record_id, page_number, x, y, note
+    ):
+        return self.annotations.create_image_annotation(
+            record_id, page_number, x, y, note
+        )
+
+    def update_image_annotation(self, annotation_id, note):
+        return self.annotations.update_image_annotation(
+            annotation_id, note
+        )
+
+    def delete_image_annotation(self, annotation_id):
+        return self.annotations.delete_image_annotation(
+            annotation_id
+        )
 
 def get_client() -> ReviewClient:
+    annotation_url = os.environ.get(
+        "ANNOTATION_API_BASE_URL"
+    )
+
+    if annotation_url:
+        from .mock_client import MockClient
+
+        annotation_client = HttpClient(
+            annotation_url,
+            auth_mode=os.environ.get(
+                "ANNOTATION_API_AUTH_MODE", "none"
+            ),
+        )
+
+        return HybridClient(
+            MockClient(),
+            annotation_client,
+        )
+
     base_url = os.environ.get("API_BASE_URL")
 
     if base_url:

@@ -1,8 +1,14 @@
+
 from core.review_priority import assess
 import os
+import html
+from io import BytesIO
+
 import streamlit as st
+from PIL import Image, ImageDraw
+from streamlit_image_coordinates import streamlit_image_coordinates
+
 from core.api_client import APIClientError, HttpClient
-# local imports
 from core.display import (
     AI_STATUS_LABELS,
     INSTRUMENT_LABELS,
@@ -10,39 +16,535 @@ from core.display import (
 )
 from core.navigation import DASHBOARD_PAGE
 from core.schemas import AIStatus, ReviewStatus, Submission, TeacherReview
+from core.text_comparison import compare_texts
 
-# Editable review fields (also the TeacherReview field names)
+
+# Editable review fields
 FIELDS = ("transcription", "interpretation", "notes", "flagged")
+
+
+# ------------------------------------------------------------
+# Text comparison
+# ------------------------------------------------------------
+
+def render_comparison(original: str, revised: str, title: str) -> None:
+    """Render a compact side-by-side word-level comparison."""
+    result = compare_texts(original or "", revised or "")
+    counts = result["counts"]
+
+    st.markdown(f"**{title}**")
+
+    old_html = []
+    new_html = []
+
+    for segment in result["segments"]:
+        tag = segment["type"]
+        old = html.escape(segment["original"])
+        new = html.escape(segment["revised"])
+
+        if tag == "equal":
+            old_html.append(old)
+            new_html.append(new)
+
+        elif tag in ("replace", "delete"):
+            if old:
+                old_html.append(
+                    f'<span style="background:#fee2e2;color:#991b1b;">{old}</span>'
+                )
+            if new:
+                new_html.append(
+                    f'<span style="background:#dcfce7;color:#166534;">{new}</span>'
+                )
+
+        elif tag == "insert":
+            new_html.append(
+                f'<span style="background:#dcfce7;color:#166534;">{new}</span>'
+            )
+
+    box_style = (
+        "padding:6px;"
+        "border:1px solid #ddd;"
+        "border-radius:6px;"
+        "min-height:52px;"
+        "white-space:pre-wrap;"
+        "font-size:13px;"
+        "line-height:1.35;"
+        "overflow-wrap:anywhere;"
+    )
+
+    old_col, new_col = st.columns(2)
+
+    with old_col:
+        st.caption("AI Original")
+        st.markdown(
+            f'<div style="{box_style}">{"".join(old_html)}</div>',
+            unsafe_allow_html=True,
+        )
+
+    with new_col:
+        st.caption("Teacher Revised")
+        st.markdown(
+            f'<div style="{box_style}">{"".join(new_html)}</div>',
+            unsafe_allow_html=True,
+        )
+
+    st.caption(
+        f"Corrected: {counts['corrected']}  ·  "
+        f"Added: {counts['added']}  ·  "
+        f"Deleted: {counts['deleted']}"
+    )
+
+
+# ------------------------------------------------------------
+# Image annotation helpers
+# ------------------------------------------------------------
+
+def annotation_session_key(record_id: str, page: int, suffix: str) -> str:
+    return f"{suffix}_{record_id}_{page}"
+
+
+def load_image_annotations(record_id: str, page: int) -> list[dict]:
+    """Load persisted annotations from the configured client."""
+    annotations = client.list_image_annotations(
+        record_id,
+        page,
+    )
+
+    return annotations
+
+
+# ------------------------------------------------------------
+# Add handwriting note dialog
+# ------------------------------------------------------------
+
+@st.dialog("Add handwriting note")
+def add_handwriting_note_dialog(
+    record_id: str,
+    page: int,
+    x: int,
+    y: int,
+) -> None:
+    """Save a new note at a clicked image coordinate."""
+
+    st.caption(f"Page {page} · Image location ({x}, {y})")
+
+    note_key = f"dialog_new_note_{record_id}_{page}"
+
+    note = st.text_area(
+        "Comment",
+        key=note_key,
+        placeholder="Write a comment about this part of the student's handwriting...",
+    )
+
+    save_col, cancel_col = st.columns(2)
+
+    if save_col.button(
+        "Save note",
+        type="primary",
+        key=f"dialog_save_new_note_{record_id}_{page}",
+        width="stretch",
+    ):
+        if not note.strip():
+            st.warning("Please enter a note.")
+            return
+
+        try:
+            client.create_image_annotation(
+                record_id=record_id,
+                page_number=page,
+                x=x,
+                y=y,
+                note=note.strip(),
+            )
+
+        except APIClientError as exc:
+            st.error(f"Unable to save note. {exc}")
+            return
+
+        except (ValueError, KeyError) as exc:
+            st.error(f"Unable to save note. {exc}")
+            return
+
+        st.session_state.pop(note_key, None)
+        st.session_state.pop(
+            f"pending_image_annotation_{record_id}_{page}",
+            None,
+        )
+
+        st.success("Note saved.")
+        st.rerun()
+
+    if cancel_col.button(
+        "Cancel",
+        key=f"dialog_cancel_new_note_{record_id}_{page}",
+        width="stretch",
+    ):
+        st.session_state.pop(note_key, None)
+        st.session_state.pop(
+            f"pending_image_annotation_{record_id}_{page}",
+            None,
+        )
+        st.rerun()
+
+
+# ------------------------------------------------------------
+# Edit / delete handwriting note dialog
+# ------------------------------------------------------------
+
+@st.dialog("Handwriting note")
+def edit_handwriting_note_dialog(
+    record_id: str,
+    page: int,
+    annotation_id: str,
+) -> None:
+    """View, edit, or delete a persisted image annotation."""
+
+    try:
+        annotations = load_image_annotations(record_id, page)
+
+    except APIClientError as exc:
+        st.error(f"Unable to load note. {exc}")
+        return
+
+    annotation = next(
+        (
+            item for item in annotations
+            if item.get("annotation_id") == annotation_id
+        ),
+        None,
+    )
+
+    if annotation is None:
+        st.info("This annotation is no longer available.")
+
+        if st.button(
+            "Close",
+            key=f"dialog_missing_close_{record_id}_{page}",
+        ):
+            st.rerun()
+
+        return
+
+    st.caption(
+        f"Page {page} · "
+        f"Image location ({annotation['x']}, {annotation['y']})"
+    )
+
+    note_key = f"dialog_edit_note_{record_id}_{page}_{annotation_id}"
+
+    edited_note = st.text_area(
+        "Comment",
+        value=annotation["note"],
+        key=note_key,
+    )
+
+    save_col, delete_col, close_col = st.columns(3)
+
+    if save_col.button(
+        "Save changes",
+        type="primary",
+        key=f"dialog_update_note_{record_id}_{page}_{annotation_id}",
+        width="stretch",
+    ):
+        if not edited_note.strip():
+            st.warning("A saved note cannot be empty.")
+            return
+
+        try:
+            client.update_image_annotation(
+                annotation_id=annotation_id,
+                note=edited_note.strip(),
+            )
+
+        except APIClientError as exc:
+            st.error(f"Unable to update note. {exc}")
+            return
+
+        except (ValueError, KeyError) as exc:
+            st.error(f"Unable to update note. {exc}")
+            return
+
+        st.session_state.pop(note_key, None)
+        st.session_state.pop(
+            f"selected_image_annotation_{record_id}_{page}",
+            None,
+        )
+
+        st.success("Note updated.")
+        st.rerun()
+
+    if delete_col.button(
+        "Delete pin",
+        key=f"dialog_delete_note_{record_id}_{page}_{annotation_id}",
+        width="stretch",
+    ):
+        try:
+            deleted = client.delete_image_annotation(annotation_id)
+
+            if not deleted:
+                st.warning("The note could not be deleted.")
+                return
+
+        except APIClientError as exc:
+            st.error(f"Unable to delete note. {exc}")
+            return
+
+        except (ValueError, KeyError) as exc:
+            st.error(f"Unable to delete note. {exc}")
+            return
+
+        st.session_state.pop(note_key, None)
+        st.session_state.pop(
+            f"selected_image_annotation_{record_id}_{page}",
+            None,
+        )
+
+        st.success("Note deleted.")
+        st.rerun()
+
+    if close_col.button(
+        "Close",
+        key=f"dialog_close_note_{record_id}_{page}_{annotation_id}",
+        width="stretch",
+    ):
+        st.session_state.pop(note_key, None)
+        st.session_state.pop(
+            f"selected_image_annotation_{record_id}_{page}",
+            None,
+        )
+        st.rerun()
+
+
+# ------------------------------------------------------------
+# Clickable handwriting page
+# ------------------------------------------------------------
+
+def render_clickable_page(page: int) -> None:
+    """Display a handwriting page with persistent clickable annotations."""
+
+    try:
+        image_bytes = client.get_page_image(record_id, page)
+        original_image = Image.open(
+            BytesIO(image_bytes)
+        ).convert("RGB")
+
+        pending_key = annotation_session_key(
+            record_id, page, "pending_image_annotation"
+        )
+
+        selected_key = annotation_session_key(
+            record_id, page, "selected_image_annotation"
+        )
+
+        version_key = annotation_session_key(
+            record_id, page, "image_click_widget_version"
+        )
+
+        if version_key not in st.session_state:
+            st.session_state[version_key] = 0
+
+        # Always retrieve persisted annotations.
+        annotations = load_image_annotations(record_id, page)
+
+        # Draw numbered pins directly on the handwriting image.
+        display_image = original_image.copy()
+        draw = ImageDraw.Draw(display_image)
+
+        radius = max(
+            13,
+            round(min(original_image.size) * 0.014),
+        )
+
+        for number, annotation in enumerate(annotations, start=1):
+            x = int(annotation["x"])
+            y = int(annotation["y"])
+
+            draw.ellipse(
+                (
+                    x - radius,
+                    y - radius,
+                    x + radius,
+                    y + radius,
+                ),
+                fill="#E53935",
+                outline="white",
+                width=max(2, radius // 5),
+            )
+
+            draw.text(
+                (x, y),
+                str(number),
+                fill="white",
+                anchor="mm",
+                stroke_width=1,
+                stroke_fill="#8B0000",
+            )
+
+        st.caption(
+            f"Page {page} · Click the page to add a pin, "
+            "or click a numbered pin to open its note."
+        )
+
+        result = streamlit_image_coordinates(
+            display_image,
+            key=(
+                f"annotation_image_{record_id}_{page}_"
+                f"{st.session_state[version_key]}"
+            ),
+        )
+
+        if (
+            result is not None
+            and result.get("x") is not None
+            and result.get("y") is not None
+        ):
+            shown_width = result.get("width") or display_image.width
+            shown_height = result.get("height") or display_image.height
+
+            click_x = int(round(
+                float(result["x"])
+                * original_image.width
+                / shown_width
+            ))
+
+            click_y = int(round(
+                float(result["y"])
+                * original_image.height
+                / shown_height
+            ))
+
+            click_x = max(
+                0,
+                min(click_x, original_image.width - 1),
+            )
+
+            click_y = max(
+                0,
+                min(click_y, original_image.height - 1),
+            )
+
+            # Determine whether the click is near an existing pin.
+            hit_annotation = None
+            hit_radius = max(26, radius * 2)
+
+            for annotation in annotations:
+                dx = click_x - int(annotation["x"])
+                dy = click_y - int(annotation["y"])
+
+                if dx * dx + dy * dy <= hit_radius * hit_radius:
+                    hit_annotation = annotation
+                    break
+
+            if hit_annotation is not None:
+                st.session_state[selected_key] = (
+                    hit_annotation["annotation_id"]
+                )
+
+                st.session_state.pop(pending_key, None)
+
+            else:
+                st.session_state[pending_key] = {
+                    "x": click_x,
+                    "y": click_y,
+                }
+
+                st.session_state.pop(selected_key, None)
+
+            # Remount the image widget so the same location
+            # can be clicked again.
+            st.session_state[version_key] += 1
+            st.rerun()
+
+        # Add note dialog.
+        pending = st.session_state.get(pending_key)
+
+        if pending is not None:
+            add_handwriting_note_dialog(
+                record_id,
+                page,
+                int(pending["x"]),
+                int(pending["y"]),
+            )
+
+        # Edit existing note dialog.
+        selected_annotation_id = st.session_state.get(selected_key)
+
+        if selected_annotation_id is not None:
+            edit_handwriting_note_dialog(
+                record_id,
+                page,
+                str(selected_annotation_id),
+            )
+
+        # List saved notes below the image.
+        if annotations:
+            with st.expander(
+                f"Page {page} notes ({len(annotations)})"
+            ):
+                for number, annotation in enumerate(
+                    annotations,
+                    start=1,
+                ):
+                    st.markdown(
+                        f"**Pin {number}** · "
+                        f"({annotation['x']}, {annotation['y']})"
+                    )
+
+                    st.write(annotation["note"])
+
+    except APIClientError as exc:
+        st.warning(f"Unable to load page or annotations. {exc}")
+
+    except Exception as exc:
+        st.error(f"Unable to display handwriting image: {exc}")
+
+
+# ------------------------------------------------------------
+# Initialize page
+# ------------------------------------------------------------
 
 client = st.session_state.client
 
-# The writing sample is chosen on the Class Dashboard
 record_id = st.session_state.get("selected_record_id")
 
 if record_id is None:
     if st.button("← Back to Dashboard", key="back"):
         st.switch_page(DASHBOARD_PAGE)
+
     st.title("📝 Writing Review")
     st.info("Select a writing sample on the Class Dashboard to review it.")
     st.stop()
 
 
-# Load submission with API error handling
+# ------------------------------------------------------------
+# Load submission
+# ------------------------------------------------------------
+
 try:
     submission = client.get_submission(record_id)
+
 except APIClientError as exc:
     st.error(f"Unable to load writing sample. {exc}")
+
     if st.button("← Back to Dashboard", key="load_error_back"):
         st.switch_page(DASHBOARD_PAGE)
+
     st.stop()
 
 
-# Previous / Next follow the dashboard list
+# ------------------------------------------------------------
+# Previous / Next navigation
+# ------------------------------------------------------------
+
 queue = st.session_state.get("review_queue") or []
 
 if record_id not in queue:
     try:
-        queue = [s.record_id for s in client.list_submissions()]
+        queue = [
+            s.record_id
+            for s in client.list_submissions()
+        ]
+
     except APIClientError as exc:
         st.error(f"Unable to load writing sample list. {exc}")
         st.stop()
@@ -51,17 +553,26 @@ if record_id not in queue:
     st.error("This writing sample is no longer available in the list.")
     st.stop()
 
+
 position = queue.index(record_id)
+
 prev_id = queue[position - 1] if position > 0 else None
-next_id = queue[position + 1] if position < len(queue) - 1 else None
+
+next_id = (
+    queue[position + 1]
+    if position < len(queue) - 1
+    else None
+)
 
 
-# Widget keys include record_id so each sample keeps its own edits
 def field_key(field: str) -> str:
     return f"{field}_{record_id}"
 
 
-# Last saved review values, or AI output if no review is saved
+# ------------------------------------------------------------
+# Saved review values
+# ------------------------------------------------------------
+
 def saved_values(s: Submission) -> dict:
     return {
         "transcription": (
@@ -80,23 +591,32 @@ def saved_values(s: Submission) -> dict:
 
 
 saved = saved_values(submission)
+
 current = {
-    field: st.session_state.get(field_key(field), saved[field])
+    field: st.session_state.get(
+        field_key(field),
+        saved[field],
+    )
     for field in FIELDS
 }
 
 has_unsaved_changes = (
-    submission.ai_status == AIStatus.COMPLETED and current != saved
+    submission.ai_status == AIStatus.COMPLETED
+    and current != saved
 )
 
 
-# Save edits; return True only when the backend confirms success
+# ------------------------------------------------------------
+# Save review
+# ------------------------------------------------------------
+
 def save_review() -> bool:
     try:
         updated = client.submit_review(
             record_id,
             TeacherReview(**current),
         )
+
     except APIClientError as exc:
         st.error(f"Review was not saved. {exc}")
         return False
@@ -106,12 +626,15 @@ def save_review() -> bool:
         f"{INSTRUMENT_LABELS[updated.instrument]}. "
         f"Status: {REVIEW_STATUS_LABELS[updated.review_status]}"
     )
+
     return True
 
 
-# Open another sample, or return to Dashboard
+# ------------------------------------------------------------
+# Navigation
+# ------------------------------------------------------------
+
 def go_to(target: str | None) -> None:
-    # Clear widget state only when leaving the sample
     for field in FIELDS:
         st.session_state.pop(field_key(field), None)
 
@@ -122,7 +645,6 @@ def go_to(target: str | None) -> None:
     st.rerun()
 
 
-# Ask what to do with unsaved edits before leaving
 @st.dialog("Unsaved changes", dismissible=False)
 def confirm_leave(target: str | None) -> None:
     st.write(
@@ -158,7 +680,6 @@ def confirm_leave(target: str | None) -> None:
         st.rerun()
 
 
-# Navigate, asking first if there are unsaved edits
 def request_navigation(target: str | None) -> None:
     if has_unsaved_changes:
         st.session_state.leave_request = {
@@ -169,21 +690,23 @@ def request_navigation(target: str | None) -> None:
         go_to(target)
 
 
-# Finish navigation confirmed in the dialog
 pending = st.session_state.pop("pending_navigation", None)
 
 if pending:
     action, target = pending
 
     if action == "save":
-        # Never navigate if saving fails
         if save_review():
             go_to(target)
+
     elif action == "discard":
         go_to(target)
 
 
+# ------------------------------------------------------------
 # Top navigation bar
+# ------------------------------------------------------------
+
 back_col, prev_col, position_col, next_col = st.columns(
     [3, 2, 2, 2],
     vertical_alignment="center",
@@ -210,67 +733,75 @@ if next_col.button(
 ):
     request_navigation(next_id)
 
+
 leave_request = st.session_state.get("leave_request")
 
 if leave_request and leave_request["record_id"] == record_id:
     confirm_leave(leave_request["target"])
 
 
+# ------------------------------------------------------------
+# Page header
+# ------------------------------------------------------------
+
 st.title(
     f"📝 Student {submission.student_id} · "
     f"{INSTRUMENT_LABELS[submission.instrument]}"
 )
+
 st.caption(
     f"AI status: {AI_STATUS_LABELS[submission.ai_status]} · "
     f"Review status: {REVIEW_STATUS_LABELS[submission.review_status]}"
 )
+
 if os.getenv("ENABLE_PRIORITY_REVIEW", "false").lower() == "true":
     priority = assess(submission)
     st.caption(f"Review priority: {priority.label}")
 
 
-# Show confirmation from a previously saved review
 saved_message = st.session_state.pop("review_saved_message", None)
 
 if saved_message:
     st.success(saved_message)
 
 
+# ------------------------------------------------------------
+# Main two-column layout
+# ------------------------------------------------------------
+
 image_col, review_col = st.columns(2)
 
-# Left: handwriting images
+
+# ------------------------------------------------------------
+# Left: Handwriting with click detection
+# ------------------------------------------------------------
+
 with image_col:
     st.subheader("Handwriting")
 
     if submission.num_pages == 1:
-        try:
-            image = client.get_page_image(record_id, 1)
-            st.image(image, width="stretch")
-        except APIClientError as exc:
-            st.warning(f"Unable to load handwriting image. {exc}")
+        render_clickable_page(1)
 
     else:
         tabs = st.tabs(
-            [f"Page {page}" for page in range(1, submission.num_pages + 1)]
+            [
+                f"Page {page}"
+                for page in range(1, submission.num_pages + 1)
+            ]
         )
 
         for page, tab in enumerate(tabs, start=1):
             with tab:
-                try:
-                    image = client.get_page_image(record_id, page)
-                    st.image(image, width="stretch")
-                except APIClientError as exc:
-                    st.warning(
-                        f"Unable to load page {page}. {exc}"
-                    )
+                render_clickable_page(page)
 
 
+# ------------------------------------------------------------
 # Right: AI output and teacher review
+# ------------------------------------------------------------
 
 with review_col:
     st.subheader("AI Output")
 
-    # Allow OCR only when explicitly enabled.
     ocr_enabled = (
         isinstance(client, HttpClient)
         and os.getenv("ENABLE_OCR_ACTION", "false").lower() == "true"
@@ -278,7 +809,9 @@ with review_col:
 
     if ocr_enabled:
         if st.button(
-            "Run OCR again" if submission.ai_status == AIStatus.COMPLETED else "Run OCR",
+            "Run OCR again"
+            if submission.ai_status == AIStatus.COMPLETED
+            else "Run OCR",
             type="primary",
             key=f"run_ocr_{record_id}",
             disabled=has_unsaved_changes,
@@ -286,9 +819,9 @@ with review_col:
             try:
                 with st.spinner("Transcribing handwriting..."):
                     receipt = client.transcribe_document(record_id)
+
                 st.session_state[f"ocr_receipt_{record_id}"] = receipt
 
-                # Clear old review fields before refreshing.
                 for field in FIELDS:
                     st.session_state.pop(field_key(field), None)
 
@@ -301,17 +834,28 @@ with review_col:
             st.caption("Save your edits before running OCR again.")
 
     receipt = st.session_state.get(f"ocr_receipt_{record_id}")
+
     if receipt:
         memory = receipt.get("memory", {})
+
         if memory.get("enabled"):
             count = memory.get("retrieved_review_count", 0)
-            st.caption(f"This OCR request used {count} saved teacher feedback example(s).")
+            st.caption(
+                f"This OCR request used {count} saved teacher feedback example(s)."
+            )
         else:
             st.caption("Teacher feedback memory was off for this OCR request.")
+
         with st.expander("Last OCR request details"):
             result = receipt.get("ocr_result", {})
-            st.write("Prompt version:", result.get("prompt_version") or "Not reported")
-            st.write("Model:", result.get("model") or "Not reported")
+            st.write(
+                "Prompt version:",
+                result.get("prompt_version") or "Not reported",
+            )
+            st.write(
+                "Model:",
+                result.get("model") or "Not reported",
+            )
             st.write("Run:", receipt.get("run_id"))
 
     if submission.ai_status != AIStatus.COMPLETED:
@@ -321,27 +865,44 @@ with review_col:
         )
         st.stop()
 
+    review_mode = st.segmented_control(
+        "Review mode",
+        options=["Edit", "Compare"],
+        default="Edit",
+        key=f"review_mode_{record_id}",
+        label_visibility="collapsed",
+        width="stretch",
+    )
 
-    if submission.ai_status != AIStatus.COMPLETED:
-        st.info(
-            "AI output is not available yet for this writing sample "
-            f"({AI_STATUS_LABELS[submission.ai_status]})."
+    if review_mode == "Compare":
+        render_comparison(
+            submission.ai_transcription or "",
+            current["transcription"],
+            "Verbatim Transcription",
         )
-        st.stop()
 
-    st.text_area(
-        "Transcription (what the student wrote)",
-        value=saved["transcription"],
-        height=150,
-        key=field_key("transcription"),
-    )
+        st.divider()
 
-    st.text_area(
-        "Interpretation (adult-readable meaning)",
-        value=saved["interpretation"],
-        height=150,
-        key=field_key("interpretation"),
-    )
+        render_comparison(
+            submission.ai_interpretation or "",
+            current["interpretation"],
+            "Adult-readable Interpretation",
+        )
+
+    else:
+        st.text_area(
+            "Transcription (what the student wrote)",
+            value=saved["transcription"],
+            height=150,
+            key=field_key("transcription"),
+        )
+
+        st.text_area(
+            "Interpretation (adult-readable meaning)",
+            value=saved["interpretation"],
+            height=150,
+            key=field_key("interpretation"),
+        )
 
     st.text_area(
         "Teacher notes (optional)",
@@ -384,10 +945,23 @@ with review_col:
     with st.expander("Original AI Output (Before Teacher Edits)"):
         st.markdown("**Transcription**")
         st.text(submission.ai_transcription)
+
         st.markdown("**Interpretation**")
         st.text(submission.ai_interpretation)
 
 
-if isinstance(client, HttpClient) and os.getenv("ENABLE_CHAT_MEMORY", "false").lower() == "true":
+# ------------------------------------------------------------
+# Document chat
+# ------------------------------------------------------------
+
+if (
+    isinstance(client, HttpClient)
+    and os.getenv("ENABLE_CHAT_MEMORY", "false").lower() == "true"
+):
     from core.document_chat import render_document_chat
-    render_document_chat(client, record_id, has_unsaved_changes)
+
+    render_document_chat(
+        client,
+        record_id,
+        has_unsaved_changes,
+    )
