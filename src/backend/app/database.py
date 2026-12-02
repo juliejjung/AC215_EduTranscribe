@@ -853,3 +853,70 @@ def get_submission_priority(record_id: str):
             return json.loads(row[0]) if row and row[0] else None
     finally:
         if engine.dialect.name == 'sqlite': engine.dispose()
+
+
+def save_uploaded_document(
+    record_id: str,
+    student_id: str,
+    instrument: str,
+    page_paths: list[str],
+    filename: str | None,
+    file_type: str,
+    source_sha256: str,
+    forced: bool,
+    upload_checks: dict,
+) -> None:
+    """Record a scan a teacher uploaded; its pages are already saved."""
+
+    engine = get_sqlalchemy_engine()
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    INSERT INTO uploaded_documents (
+                        record_id, student_id, instrument, page_paths,
+                        filename, file_type, source_sha256, forced,
+                        upload_checks_json
+                    ) VALUES (
+                        :record_id, :student_id, :instrument, :page_paths,
+                        :filename, :file_type, :source_sha256, :forced,
+                        :upload_checks_json
+                    )
+                """),
+                {
+                    "record_id": record_id,
+                    "student_id": student_id,
+                    "instrument": instrument,
+                    "page_paths": json.dumps(page_paths),
+                    "filename": filename,
+                    "file_type": file_type,
+                    "source_sha256": source_sha256,
+                    "forced": int(forced),
+                    "upload_checks_json": json.dumps(upload_checks),
+                },
+            )
+    finally:
+        if engine.dialect.name == "sqlite":
+            engine.dispose()
+
+
+def list_uploaded_documents() -> list[dict]:
+    """Return every uploaded scan, oldest first."""
+
+    engine = get_sqlalchemy_engine()
+
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("""
+                    SELECT *
+                    FROM uploaded_documents
+                    ORDER BY created_at, record_id
+                """)
+            ).mappings().all()
+
+            return [dict(row) for row in rows]
+    finally:
+        if engine.dialect.name == "sqlite":
+            engine.dispose()

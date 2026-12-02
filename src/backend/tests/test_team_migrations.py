@@ -9,7 +9,7 @@ from sqlalchemy import inspect
 from app import database, chat_memory, review_priority
 
 ROOT = Path(__file__).resolve().parents[1]
-HEAD = '8c21d9a40001'
+HEAD = 'b3f1c2d4e5a6'
 
 
 def config(path, monkeypatch):
@@ -43,6 +43,7 @@ def test_upgrade_preserves_historical_rows_and_supports_new_priority_chat(tmp_pa
     engine=database.get_sqlalchemy_engine()
     try:
         assert 'submission_priorities' not in inspect(engine).get_table_names()
+        assert 'uploaded_documents' in inspect(engine).get_table_names()
         assert {'priority_score','priority_flag','priority_model_version','priority_assessment_json'} <= {x['name'] for x in inspect(engine).get_columns('ocr_runs')}
     finally:engine.dispose()
     if previous:

@@ -94,6 +94,7 @@ class HttpClient:
         self,
         method: str,
         path: str,
+        allowed_statuses: tuple[int, ...] = (),
         **kwargs,
     ) -> requests.Response:
         # Do not log student data, review text, or credentials.
@@ -120,7 +121,9 @@ class HttpClient:
                 **kwargs,
 )
 
-            response.raise_for_status()
+            # statuses the caller handles itself (e.g. 422 upload checks)
+            if response.status_code not in allowed_statuses:
+                response.raise_for_status()
 
             elapsed = time.perf_counter() - start_time
 
@@ -338,6 +341,78 @@ class HttpClient:
         except ValueError as exc:
             raise APIClientError(
                 "The OCR result could not be verified."
+            ) from exc
+
+    def upload_scan(
+        self,
+        filename: str,
+        content: bytes,
+        content_type: str,
+        student_id: str,
+        instrument: str,
+        force: bool = False,
+    ) -> dict:
+        """Check an uploaded scan and save it if it passes.
+
+        A saved scan appears with the other writing samples and is
+        transcribed from Writing Review. Returns {"accepted": bool,
+        "upload_checks": {...}, "result": dict or None, "message": str or
+        None}; result holds the new record_id. A scan that fails the
+        content checks (HTTP 422) is not an error here: the checks are
+        returned so the page can show them.
+        """
+
+        response = self._request(
+            "POST",
+            "/uploads",
+            allowed_statuses=(422, 503),
+            files={"file": (filename, content, content_type)},
+            data={
+                "student_id": student_id,
+                "instrument": instrument,
+                "force": "true" if force else "false",
+            },
+            timeout=120,
+        )
+
+        if response.status_code == 503:
+            logger.error("Upload saving unavailable: endpoint=/uploads")
+            raise APIClientError(
+                "Saving scans is not set up on the server yet. Ask the "
+                "app's administrator to configure upload storage."
+            )
+
+        try:
+            body = response.json()
+
+            if response.status_code == 422:
+                detail = body.get("detail")
+
+                # 422s without upload checks are ordinary validation errors
+                if not isinstance(detail, dict) or "upload_checks" not in detail:
+                    raise ValueError("Unexpected validation error")
+
+                return {
+                    "accepted": False,
+                    "upload_checks": detail["upload_checks"],
+                    "result": None,
+                    "message": detail.get("message"),
+                }
+
+            if not isinstance(body, dict) or not isinstance(body.get("record_id"), str):
+                raise ValueError("Unexpected upload response")
+
+            return {
+                "accepted": True,
+                "upload_checks": body.get("upload_checks") or {},
+                "result": body,
+                "message": None,
+            }
+
+        except (ValueError, TypeError, AttributeError) as exc:
+            logger.error("API response validation failed: endpoint=/uploads")
+            raise APIClientError(
+                "The server could not check this file. Please try again."
             ) from exc
 
     def _chat_json(self, method: str, path: str, field: str, field_type: type, **kwargs) -> dict:

@@ -77,7 +77,7 @@ async def transcribe(file: UploadFile = File(...)):
 
     if not image_bytes:
         raise HTTPException(400, "Empty image")
-    
+
     if OCR_MODE == "mock":
         return {
             **mock_ocr_result(),
@@ -123,7 +123,7 @@ async def transcribe_composition_endpoint(
 
     if not files or len(files) > 10:
         raise HTTPException(400, "Expected 1 to 10 pages")
-    
+
     if OCR_MODE == "mock":
         return mock_ocr_result()
 

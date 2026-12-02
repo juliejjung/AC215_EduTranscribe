@@ -1,0 +1,15 @@
+# Ruff lint settings for the whole repo (used by pre-commit and CI)
+target-version = "py311"
+
+[lint]
+# Ruff's default rules (pyflakes + core pycodestyle errors), except:
+# - E701/E702: several statements on one line; leave to ruff-format,
+#   which the team has not adopted yet
+ignore = ["E701", "E702"]
+
+[lint.per-file-ignores]
+# imports placed mid-file on purpose (after setup code, or in test files
+# assembled from several sections)
+"**/tests/**" = ["E402"]
+"src/backend/app/main.py" = ["E402"]
+"src/backend/app/database.py" = ["E402"]

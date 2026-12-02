@@ -1,9 +1,8 @@
-from core.review_priority import assess, HIGH
+from core.review_priority import assess
 import os
 import streamlit as st
 from core.api_client import APIClientError, HttpClient
 # local imports
-from core.api_client import APIClientError, HttpClient
 from core.display import (
     AI_STATUS_LABELS,
     INSTRUMENT_LABELS,

@@ -95,3 +95,31 @@ def test_get_client(monkeypatch):
     client = get_client()
     assert isinstance(client, HttpClient)
     assert client.base_url == "http://api:8000"
+
+
+def test_mock_upload_says_checks_did_not_run():
+    from core.mock_client import MockClient
+
+    outcome = MockClient().upload_scan("scan.png", b"png", "image/png",
+                                       student_id="101018", instrument="TEWL")
+
+    assert outcome["accepted"] is True
+    assert outcome["result"]["is_mock"] is True
+    assert "not checked" in outcome["upload_checks"]["warnings"][0]
+
+
+def test_mock_upload_is_added_to_the_list():
+    from core.mock_client import MockClient
+    from core.schemas import AIStatus, Instrument
+
+    client = MockClient()
+    before = len(client.list_submissions())
+    record_id = client.upload_scan("scan.png", b"png", "image/png",
+                                   student_id="101018", instrument="TEWL")["result"]["record_id"]
+
+    assert len(client.list_submissions()) == before + 1
+    saved = client.get_submission(record_id)
+    assert saved.student_id == "101018"
+    assert saved.instrument == Instrument.TEWL
+    assert saved.ai_status == AIStatus.PENDING
+    assert client.get_page_image(record_id, 1).startswith(b"\x89PNG")

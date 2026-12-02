@@ -147,7 +147,7 @@ def extract_student_id(
     # handle cases with no or multiple candidates OR low confidence
     if not candidates:
         return None, "review_no_id", ocr_text
-    
+
     if len(candidates) != 1:
         return None, "review_multiple_ids", ocr_text
 

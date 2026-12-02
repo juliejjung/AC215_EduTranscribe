@@ -11,7 +11,6 @@ from core.display import (
     INSTRUMENT_LABELS,
     REVIEW_STATUS_LABELS,
     matches_search,
-    thumbnail_data_uri,
     truncate,
 )
 from core.navigation import REVIEW_PAGE
@@ -99,7 +98,7 @@ filtered = [
 if not filtered:
     st.info("No writing samples match your search or filters.")
     st.stop()
-    
+
 # Display only the first 25 matching submissions.
 
 # Paginate submissions to avoid rendering the entire dataset.

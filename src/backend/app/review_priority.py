@@ -1,6 +1,8 @@
 """Assess original V5 OCR outputs only; teacher text and benchmark references are never inputs."""
 from functools import lru_cache
-import hashlib,json,math
+import hashlib
+import json
+import math
 from pathlib import Path
 MODEL_SHA='d61fb30ba67f7462104efb591cd3eff07c9b260a1cbc69ccdf0ac981489f76f9'
 V5_SHA='bdd78ef782ebf6a1b2d031726faa833f775beb887fa665a064cb3110b458f3d6'

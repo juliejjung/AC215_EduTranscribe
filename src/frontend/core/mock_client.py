@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 # local imports
 from .schemas import (
+    AIStatus,
     ReviewStatus,
     Submission,
     TeacherReview,
@@ -88,6 +89,61 @@ class MockClient:
         self._submissions[record_id] = updated
 
         return updated.model_copy()
+
+    def upload_scan(
+        self,
+        filename: str,
+        content: bytes,
+        content_type: str,
+        student_id: str,
+        instrument: str,
+        force: bool = False,
+    ) -> dict:
+        # no backend in mock mode: the content checks cannot run, so say so
+        # instead of reporting that they passed. The scan is added to the
+        # in-memory list (as a placeholder page) so the flow can be tried.
+        record_id = f"upload-mock-{len(self._submissions) + 1}"
+        self._submissions[record_id] = Submission(
+            record_id=record_id,
+            student_id=student_id,
+            instrument=instrument,
+            num_pages=1,
+            ai_status=AIStatus.PENDING,
+        )
+
+        return {
+            "accepted": True,
+            "upload_checks": {
+                "passed": True,
+                "errors": [],
+                "warnings": [
+                    "Mock mode: the scan was not checked or saved. "
+                    "Set API_BASE_URL to use the backend."
+                ],
+                "pages": [],
+                "checks": [
+                    {"name": name, "label": label, "status": "skipped",
+                     "detail": "not checked in mock mode"}
+                    for name, label in (
+                        ("damaged_pages", "No damaged pages"),
+                        ("blank_pages", "No blank pages"),
+                        ("duplicate_pages", "No duplicate pages"),
+                        ("resolution", "Readable resolution"),
+                        ("student_id", "Student ID matches"),
+                    )
+                ],
+            },
+            "result": {
+                "record_id": record_id,
+                "filename": filename,
+                "page_count": 1,
+                "student_id": student_id,
+                "instrument": instrument,
+                "forced": False,
+                "is_mock": True,
+            },
+            "message": None,
+        }
 
 
 # Render text onto a lined, paper-like PNG image

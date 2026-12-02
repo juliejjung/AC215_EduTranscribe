@@ -1,5 +1,4 @@
 """Offline tests for live OCR experiment instrumentation (no API calls)."""
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest

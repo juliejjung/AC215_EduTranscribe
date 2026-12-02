@@ -110,3 +110,29 @@ Index(
     teacher_reviews.c.run_id,
     teacher_reviews.c.reviewed_at,
 )
+
+# Scans teachers uploaded from the app. Page images live in UPLOAD_DIR;
+# the backend lists these alongside the data processor's manifest.
+uploaded_documents = Table(
+    "uploaded_documents",
+    metadata,
+    Column("record_id", Text, primary_key=True),
+    Column("student_id", Text, nullable=False),
+    Column("instrument", Text, nullable=False),
+    # JSON list of page image paths relative to UPLOAD_DIR
+    Column("page_paths", Text, nullable=False),
+    Column("filename", Text),
+    Column("file_type", Text, nullable=False),
+    Column("source_sha256", Text, nullable=False),
+    # 1 when the teacher saved the scan despite failed checks
+    Column("forced", Integer, nullable=False,
+           server_default=text("0")),
+    Column("upload_checks_json", Text, nullable=False),
+    Column("created_at", Text, nullable=False,
+           server_default=text("CURRENT_TIMESTAMP")),
+)
+
+Index(
+    "idx_uploaded_documents_created",
+    uploaded_documents.c.created_at,
+)

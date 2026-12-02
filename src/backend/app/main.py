@@ -4,14 +4,16 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import uuid
 from pathlib import Path
+from typing import Literal
 
 import fitz
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
 import asyncio
 
@@ -23,17 +25,17 @@ from app.database import (
     initialize_database,
     get_saved_submission,
     get_submission_priority,
-    save_ocr_result,
     save_teacher_review,
     create_ocr_run,
-    complete_ocr_run,
     fail_ocr_run,
     get_ocr_history,
     finalize_ocr_run,
     save_run_review,
     get_ocr_run,
     get_run_reviews,
-    get_relevant_teacher_reviews
+    get_relevant_teacher_reviews,
+    list_uploaded_documents,
+    save_uploaded_document,
 
 )
 
@@ -59,7 +61,16 @@ MANIFEST_PATH = (
     DATA_OUTPUT_DIR / "reports" / "agent_input_manifest.csv"
 )
 
+# where uploaded scans' page images are saved: on Cloud Run, a writable
+# mount of the processed bucket's uploads/ folder. Unset, nothing is saved.
+UPLOAD_DIR = (
+    Path(os.environ["UPLOAD_DIR"]).resolve()
+    if os.getenv("UPLOAD_DIR")
+    else None
+)
+
 from app import review_priority
+from app.upload_checks import check_upload
 
 app = FastAPI(
     title="AC215 Handwriting Assessment API",
@@ -88,6 +99,8 @@ class TranscriptionResponse(BaseModel):
     status: str
     is_mock: bool
     model: str
+    # content checks run before OCR: passed, errors, warnings, pages
+    upload_checks: dict | None = None
 
 
 # --------------------------------------------------
@@ -193,6 +206,64 @@ def normalize_upload(
             415,
             "File must be a valid PDF, PNG, JPEG or WEBP",
         ) from None
+
+
+# --------------------------------------------------
+# Saving uploaded pages
+# --------------------------------------------------
+
+# image modes PNG can store as they are; others are converted to RGB
+PNG_MODES = {"1", "L", "LA", "P", "RGB", "RGBA", "I"}
+
+
+def page_as_png(image: bytes, mime: str) -> bytes:
+    """Return the page as PNG bytes, upright, so every page is served alike."""
+
+    if mime == "image/png":
+        return image
+
+    with Image.open(io.BytesIO(image)) as opened:
+        # phone photos store their rotation in EXIF, which PNG drops
+        upright = ImageOps.exif_transpose(opened)
+
+        if upright.mode not in PNG_MODES:
+            upright = upright.convert("RGB")
+
+        buffer = io.BytesIO()
+        upright.save(buffer, format="PNG")
+
+    return buffer.getvalue()
+
+
+def save_upload_pages(
+    record_id: str,
+    images: list[tuple[bytes, str]],
+) -> list[str]:
+    """Save each page as UPLOAD_DIR/<record_id>/page_NNN.png.
+
+    Returns the page paths relative to UPLOAD_DIR. On failure, removes the
+    pages already written so no partial upload is left behind.
+    """
+
+    record_dir = UPLOAD_DIR / record_id
+    paths = []
+
+    try:
+        record_dir.mkdir(parents=True, exist_ok=False)
+
+        for number, (image, mime) in enumerate(images, start=1):
+            name = f"page_{number:03d}.png"
+            (record_dir / name).write_bytes(page_as_png(image, mime))
+            paths.append(f"{record_id}/{name}")
+
+    except (OSError, ValueError) as exc:
+        shutil.rmtree(record_dir, ignore_errors=True)
+        raise HTTPException(
+            500,
+            "Could not save the uploaded scan",
+        ) from exc
+
+    return paths
 
 
 # --------------------------------------------------
@@ -433,11 +504,18 @@ def model_info():
 # Direct file transcription
 # --------------------------------------------------
 
-@app.post(
-    "/transcribe",
-    response_model=TranscriptionResponse,
-)
-async def transcribe(file: UploadFile = File(...)):
+async def read_and_check_upload(
+    file: UploadFile,
+    expected_student_id: str | None,
+    force: bool,
+    override_hint: str,
+):
+    """Read, normalize and content-check an upload.
+
+    Returns (content, file_type, images, checks). Raises 422 with the check results
+    when the checks found errors and force is not set.
+    """
+
     content = await file.read(MAX_UPLOAD_BYTES + 1)
 
     if not content:
@@ -453,6 +531,45 @@ async def transcribe(file: UploadFile = File(...)):
         )
 
     file_type, images = normalize_upload(content)
+
+    checks = check_upload(
+        [image for image, _ in images],
+        expected_student_id=expected_student_id,
+    )
+
+    if checks.errors and not force:
+        raise HTTPException(
+            422,
+            {
+                "message": (
+                    "The upload did not pass the content checks. Fix the "
+                    f"scan, or resend with force=true to {override_hint}."
+                ),
+                "upload_checks": checks.as_dict(),
+            },
+        )
+
+    return content, file_type, images, checks
+
+
+@app.post(
+    "/transcribe",
+    response_model=TranscriptionResponse,
+)
+async def transcribe(
+    file: UploadFile = File(...),
+    # student the scan is for; when given, the printed ID label is checked
+    expected_student_id: str | None = Form(None),
+    # transcribe even if content checks found errors
+    force: bool = Form(False),
+):
+    # check page content before sending anything to OCR
+    _, file_type, images, checks = await read_and_check_upload(
+        file,
+        expected_student_id,
+        force,
+        override_hint="transcribe anyway",
+    )
 
     pages = []
 
@@ -480,6 +597,105 @@ async def transcribe(file: UploadFile = File(...)):
         status="mock_only" if mock else "completed",
         is_mock=mock,
         model=pages[0].model,
+        upload_checks=checks.as_dict(),
+    )
+
+
+# --------------------------------------------------
+# Saving uploaded scans for the rest of the app
+# --------------------------------------------------
+
+# writing task types, matching the data processor's instrument keys
+Instrument = Literal["BEAVER", "TEWL", "WIAT", "ONEDAY", "PETS"]
+
+
+class UploadResponse(BaseModel):
+    record_id: str
+    filename: str
+    file_type: str
+    page_count: int
+    student_id: str
+    instrument: Instrument
+    # saved page images, relative to UPLOAD_DIR
+    page_paths: list[str]
+    # true when the teacher saved the scan despite failed checks
+    forced: bool
+    upload_checks: dict
+
+
+@app.post(
+    "/uploads",
+    response_model=UploadResponse,
+    status_code=201,
+)
+async def create_upload(
+    file: UploadFile = File(...),
+    # student the scan is for; the printed ID label must match it
+    student_id: str = Form(..., pattern=r"^\d{6}$"),
+    instrument: Instrument = Form(...),
+    # save even if content checks found errors
+    force: bool = Form(False),
+):
+    """Check a scan, save its pages and record it for the other pages.
+
+    The scan then appears in /submissions and /documents like a manifest
+    record; it is transcribed later with /documents/{record_id}/transcribe.
+    """
+
+    if UPLOAD_DIR is None:
+        raise HTTPException(
+            503,
+            "Saving uploads is not configured (set UPLOAD_DIR)",
+        )
+
+    content, file_type, images, checks = await read_and_check_upload(
+        file,
+        student_id,
+        force,
+        override_hint="save anyway",
+    )
+
+    # "upload-" keeps these IDs apart from the data processor's record IDs
+    record_id = f"upload-{uuid.uuid4().hex}"
+    filename = Path(file.filename or "upload").name
+    page_paths = await asyncio.to_thread(
+        save_upload_pages,
+        record_id,
+        images,
+    )
+
+    # record the upload only once its pages exist, so no record points to
+    # missing images; if recording fails, remove the pages again
+    try:
+        await asyncio.to_thread(
+            save_uploaded_document,
+            record_id=record_id,
+            student_id=student_id,
+            instrument=instrument,
+            page_paths=page_paths,
+            filename=filename,
+            file_type=file_type,
+            source_sha256=hashlib.sha256(content).hexdigest(),
+            forced=bool(checks.errors),
+            upload_checks=checks.as_dict(),
+        )
+    except Exception as exc:
+        shutil.rmtree(UPLOAD_DIR / record_id, ignore_errors=True)
+        raise HTTPException(
+            500,
+            "Could not record the uploaded scan",
+        ) from exc
+
+    return UploadResponse(
+        record_id=record_id,
+        filename=filename,
+        file_type=file_type,
+        page_count=len(page_paths),
+        student_id=student_id,
+        instrument=instrument,
+        page_paths=page_paths,
+        forced=bool(checks.errors),
+        upload_checks=checks.as_dict(),
     )
 
 
@@ -499,19 +715,79 @@ def startup():
 # Manifest and record helpers
 # --------------------------------------------------
 
+# student_data_match_status of uploaded scans: the teacher named the student
+UPLOADED_STATUS = "uploaded"
+
+# statuses whose student is known, so the record can be listed and reviewed
+VERIFIED_STATUSES = {"matched", UPLOADED_STATUS}
+
+# page_root of uploaded scans: their page paths are relative to UPLOAD_DIR
+UPLOADS_ROOT = "uploads"
+
+
+def upload_manifest_row(upload: dict) -> dict:
+    """Shape a saved upload like a manifest row.
+
+    It has no cohort, so OCR retrieval never uses it, and no reference
+    text, so it never enters OCR evaluation.
+    """
+
+    return {
+        "record_id": upload["record_id"],
+        "student_id": upload["student_id"],
+        "instrument": upload["instrument"],
+        "rendered_page_paths": upload["page_paths"],
+        "student_data_match_status": UPLOADED_STATUS,
+        "preprocessing_version": "upload",
+        "cohort": "",
+        "page_root": UPLOADS_ROOT,
+        "forced": bool(upload["forced"]),
+        "uploaded_at": upload["created_at"],
+    }
+
+
 def load_manifest() -> list[dict]:
-    if not MANIFEST_PATH.is_file():
+    """Return the data processor's manifest rows, then uploaded scans."""
+
+    if MANIFEST_PATH.is_file():
+        with MANIFEST_PATH.open(
+            newline="",
+            encoding="utf-8-sig",
+        ) as stream:
+            rows = list(csv.DictReader(stream))
+
+    elif UPLOAD_DIR is None:
         raise HTTPException(
             503,
             "Processed manifest unavailable. "
             "Run preprocessing and mount output data.",
         )
 
-    with MANIFEST_PATH.open(
-        newline="",
-        encoding="utf-8-sig",
-    ) as stream:
-        return list(csv.DictReader(stream))
+    else:
+        rows = []
+
+    if UPLOAD_DIR is not None:
+        rows.extend(
+            upload_manifest_row(upload)
+            for upload in list_uploaded_documents()
+        )
+
+    return rows
+
+
+def page_root(row: dict) -> Path:
+    """Directory a record's page paths are relative to."""
+
+    if row.get("page_root") != UPLOADS_ROOT:
+        return DATA_OUTPUT_DIR
+
+    if UPLOAD_DIR is None:
+        raise HTTPException(
+            503,
+            "Uploaded scans are not configured (set UPLOAD_DIR)",
+        )
+
+    return UPLOAD_DIR
 
 
 def safe_record(row: dict) -> dict:
@@ -598,12 +874,13 @@ def response_page_image(
             "Page not found",
         )
 
+    root = page_root(row)
     image_path = (
-        DATA_OUTPUT_DIR / paths[page_number - 1]
+        root / paths[page_number - 1]
     ).resolve()
 
     if (
-        not image_path.is_relative_to(DATA_OUTPUT_DIR)
+        not image_path.is_relative_to(root)
         or image_path.suffix.lower() != ".png"
     ):
         raise HTTPException(
@@ -698,7 +975,7 @@ def list_submissions():
     return [
         to_submission(row)
         for row in records
-        if row.get("student_data_match_status") == "matched"
+        if row.get("student_data_match_status") in VERIFIED_STATUSES
     ]
 
 
@@ -809,6 +1086,7 @@ async def transcribe_document(record_id: str):
         )
 
     images = []
+    root = page_root(row)
 
     for relative in relative_paths:
         if not isinstance(relative, str):
@@ -818,10 +1096,10 @@ async def transcribe_document(record_id: str):
             )
 
         path = (
-            DATA_OUTPUT_DIR / relative
+            root / relative
         ).resolve()
 
-        if not path.is_relative_to(DATA_OUTPUT_DIR):
+        if not path.is_relative_to(root):
             raise HTTPException(
                 403,
                 "Unsafe image path",
@@ -971,7 +1249,7 @@ def submit_teacher_review(
 
     row = get_record(record_id)
 
-    if row.get("student_data_match_status") != "matched":
+    if row.get("student_data_match_status") not in VERIFIED_STATUSES:
         raise HTTPException(
             status_code=409,
             detail="Submission metadata is not verified",
@@ -1025,7 +1303,7 @@ def create_run_review(
     # Verify the document still exists in the manifest.
     record = get_record(run["record_id"])
 
-    if record.get("student_data_match_status") != "matched":
+    if record.get("student_data_match_status") not in VERIFIED_STATUSES:
         raise HTTPException(
             status_code=409,
             detail="Submission metadata is not verified",

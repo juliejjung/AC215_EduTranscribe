@@ -3,7 +3,6 @@
 
 import importlib
 import json
-import sqlite3
 from unittest.mock import AsyncMock
 
 import pytest
@@ -551,7 +550,7 @@ def test_review_priority_classifier_integration(
 
     assert saved["ai_transcription"] == "I lik my dog"
     assert saved["ai_needs_review"] == 1
-    
+
         # Verify classifier predictions are persisted with the OCR run.
     history_response = client.get(
         f"/submissions/{record_id}/runs"

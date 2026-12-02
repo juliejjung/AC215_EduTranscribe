@@ -66,7 +66,7 @@ If you receive a **"You don't have access"** error, verify you're using the Goog
 | Service | Dockerfile | Build context | Runtime settings |
 | --- | --- | --- | --- |
 | `ac215-frontend` | `src/frontend/Dockerfile` | `src/frontend` | Port `8501`. Set `API_BASE_URL` to the backend URL and `API_AUTH_MODE=google` for the private backend. |
-| `ac215-backend` | `src/backend/Dockerfile` | `src/backend` | Uses Cloud Run's `PORT`. Set `DATA_OUTPUT_DIR` to the processed-data mount and configure `OCR_SERVICE_URL` and `OCR_AUTH_AUDIENCE`. For Cloud SQL, set `INSTANCE_UNIX_SOCKET`, `DB_USER`, and `DB_NAME`, and inject `DB_PASSWORD` from Secret Manager. |
+| `ac215-backend` | `src/backend/Dockerfile` | `src/backend` | Uses Cloud Run's `PORT`. Set `DATA_OUTPUT_DIR` to the processed-data mount and configure `OCR_SERVICE_URL` and `OCR_AUTH_AUDIENCE`. Set `UPLOAD_DIR` to a writable mount of the processed bucket's `uploads/` folder (`mount-options="only-dir=uploads;implicit-dirs"`) to save scans uploaded from the app; the backend service account may write only under `uploads/`. For Cloud SQL, set `INSTANCE_UNIX_SOCKET`, `DB_USER`, and `DB_NAME`, and inject `DB_PASSWORD` from Secret Manager. |
 | `ac215-ocr` | `src/ocr-agent/Dockerfile` | Repository root (`.`) | Port `8001`. Set `OCR_MODE=live` and `OCR_MODEL=gpt-6.1-terra`, and inject `OPENAI_API_KEY` from Secret Manager. |
 
 ## Frontend Authentication
@@ -120,6 +120,7 @@ bash src/data-processor/deploy_job.sh --execute
 | Endpoint | Input and output |
 | --- | --- |
 | OCR `POST /transcribe-composition` | Multipart `files` in page order, up to 10 images. Returns JSON with `verbatim`, `adult_readable`, `description`, `uncertain_spans`, `notes`, and `needs_review`. |
+| Backend `POST /uploads` | Multipart `file` (PDF, PNG, JPEG or WEBP), `student_id` (6 digits), `instrument`, and optional `force`. Runs the scan checks, saves each page as a PNG under `UPLOAD_DIR/<record_id>/`, and returns the new `record_id` with the check results. Failed checks return 422 unless `force=true`. The scan is recorded in the database and then appears in `/submissions` and `/documents` after the manifest records, with status `uploaded`; transcribe it with `POST /documents/{record_id}/transcribe`. |
 | Backend `POST /documents/{record_id}/transcribe` | Reads pages for a manifest record, runs OCR, saves the result, and returns the run ID and OCR output. |
 | Backend `GET /submissions/{record_id}/runs` | Returns OCR run history for the submission. |
 | Backend `POST /runs/{run_id}/reviews` | Saves a review using JSON with `transcription`, `interpretation`, and optional `notes` and `flagged`. |
