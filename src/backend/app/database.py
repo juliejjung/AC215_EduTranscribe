@@ -920,3 +920,139 @@ def list_uploaded_documents() -> list[dict]:
     finally:
         if engine.dialect.name == "sqlite":
             engine.dispose()
+
+
+# ------------------------------------------------------------
+# Handwriting image annotations
+# ------------------------------------------------------------
+
+def list_image_annotations(record_id: str, page_number: int) -> list[dict]:
+    """Retrieve annotations for one handwriting page."""
+    engine = get_sqlalchemy_engine()
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("""
+                    SELECT *
+                    FROM image_annotations
+                    WHERE record_id = :record_id
+                      AND page_number = :page_number
+                    ORDER BY created_at, annotation_id
+                """),
+                {
+                    "record_id": record_id,
+                    "page_number": page_number,
+                },
+            ).mappings().all()
+            return [dict(row) for row in rows]
+    finally:
+        if engine.dialect.name == "sqlite":
+            engine.dispose()
+
+
+def create_image_annotation(
+    record_id: str,
+    page_number: int,
+    x: int,
+    y: int,
+    note: str,
+) -> dict:
+    """Create a new handwriting annotation."""
+    annotation_id = str(uuid.uuid4())
+    engine = get_sqlalchemy_engine()
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    INSERT INTO image_annotations (
+                        annotation_id, record_id, page_number,
+                        x, y, note
+                    )
+                    VALUES (
+                        :annotation_id, :record_id, :page_number,
+                        :x, :y, :note
+                    )
+                """),
+                {
+                    "annotation_id": annotation_id,
+                    "record_id": record_id,
+                    "page_number": page_number,
+                    "x": x,
+                    "y": y,
+                    "note": note,
+                },
+            )
+
+            row = conn.execute(
+                text("""
+                    SELECT *
+                    FROM image_annotations
+                    WHERE annotation_id = :annotation_id
+                """),
+                {"annotation_id": annotation_id},
+            ).mappings().one()
+
+            return dict(row)
+    finally:
+        if engine.dialect.name == "sqlite":
+            engine.dispose()
+
+
+def update_image_annotation(
+    annotation_id: str,
+    note: str,
+) -> dict | None:
+    """Update an existing annotation."""
+    engine = get_sqlalchemy_engine()
+
+    try:
+        with engine.begin() as conn:
+            result = conn.execute(
+                text("""
+                    UPDATE image_annotations
+                    SET note = :note,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE annotation_id = :annotation_id
+                """),
+                {
+                    "annotation_id": annotation_id,
+                    "note": note,
+                },
+            )
+
+            if result.rowcount == 0:
+                return None
+
+            row = conn.execute(
+                text("""
+                    SELECT *
+                    FROM image_annotations
+                    WHERE annotation_id = :annotation_id
+                """),
+                {"annotation_id": annotation_id},
+            ).mappings().one()
+
+            return dict(row)
+    finally:
+        if engine.dialect.name == "sqlite":
+            engine.dispose()
+
+
+def delete_image_annotation(annotation_id: str) -> bool:
+    """Delete an annotation."""
+    engine = get_sqlalchemy_engine()
+
+    try:
+        with engine.begin() as conn:
+            result = conn.execute(
+                text("""
+                    DELETE FROM image_annotations
+                    WHERE annotation_id = :annotation_id
+                """),
+                {"annotation_id": annotation_id},
+            )
+            return result.rowcount > 0
+    finally:
+        if engine.dialect.name == "sqlite":
+            engine.dispose()

@@ -136,3 +136,34 @@ Index(
     "idx_uploaded_documents_created",
     uploaded_documents.c.created_at,
 )
+
+image_annotations = Table(
+    "image_annotations",
+    metadata,
+    Column("annotation_id", Text, primary_key=True),
+    Column("record_id", Text, nullable=False),
+    Column("page_number", Integer, nullable=False),
+    Column("x", Integer, nullable=False),
+    Column("y", Integer, nullable=False),
+    Column("note", Text, nullable=False),
+    Column(
+        "created_at",
+        Text,
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    ),
+    Column(
+        "updated_at",
+        Text,
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    ),
+    CheckConstraint("page_number >= 1"),
+    CheckConstraint("x >= 0 AND y >= 0"),
+)
+
+Index(
+    "idx_image_annotations_record_page",
+    image_annotations.c.record_id,
+    image_annotations.c.page_number,
+)
