@@ -1,5 +1,6 @@
 from core.review_priority import assess
 import os
+import html
 import streamlit as st
 from core.api_client import APIClientError, HttpClient
 # local imports
@@ -10,9 +11,77 @@ from core.display import (
 )
 from core.navigation import DASHBOARD_PAGE
 from core.schemas import AIStatus, ReviewStatus, Submission, TeacherReview
+from core.text_comparison import compare_texts
 
 # Editable review fields (also the TeacherReview field names)
 FIELDS = ("transcription", "interpretation", "notes", "flagged")
+
+
+
+def render_comparison(original: str, revised: str, title: str) -> None:
+    """Render a compact side-by-side word-level comparison."""
+    result = compare_texts(original or "", revised or "")
+    counts = result["counts"]
+
+    st.markdown(f"**{title}**")
+
+    old_html = []
+    new_html = []
+
+    for segment in result["segments"]:
+        tag = segment["type"]
+        old = html.escape(segment["original"])
+        new = html.escape(segment["revised"])
+
+        if tag == "equal":
+            old_html.append(old)
+            new_html.append(new)
+        elif tag in ("replace", "delete"):
+            if old:
+                old_html.append(
+                    f'<span style="background:#fee2e2;color:#991b1b;">{old}</span>'
+                )
+            if new:
+                new_html.append(
+                    f'<span style="background:#dcfce7;color:#166534;">{new}</span>'
+                )
+        elif tag == "insert":
+            new_html.append(
+                f'<span style="background:#dcfce7;color:#166534;">{new}</span>'
+            )
+
+    box_style = (
+        "padding:6px;"
+        "border:1px solid #ddd;"
+        "border-radius:6px;"
+        "min-height:52px;"
+        "white-space:pre-wrap;"
+        "font-size:13px;"
+        "line-height:1.35;"
+        "overflow-wrap:anywhere;"
+    )
+
+    old_col, new_col = st.columns(2)
+
+    with old_col:
+        st.caption("AI Original")
+        st.markdown(
+            f'<div style="{box_style}">{"".join(old_html)}</div>',
+            unsafe_allow_html=True,
+        )
+
+    with new_col:
+        st.caption("Teacher Revised")
+        st.markdown(
+            f'<div style="{box_style}">{"".join(new_html)}</div>',
+            unsafe_allow_html=True,
+        )
+
+    st.caption(
+        f"Corrected: {counts['corrected']}  ·  "
+        f"Added: {counts['added']}  ·  "
+        f"Deleted: {counts['deleted']}"
+    )
 
 client = st.session_state.client
 
@@ -329,19 +398,44 @@ with review_col:
         )
         st.stop()
 
-    st.text_area(
-        "Transcription (what the student wrote)",
-        value=saved["transcription"],
-        height=150,
-        key=field_key("transcription"),
+    review_mode = st.segmented_control(
+        "Review mode",
+        options=["Edit", "Compare"],
+        default="Edit",
+        key=f"review_mode_{record_id}",
+        label_visibility="collapsed",
+        width="stretch",
     )
 
-    st.text_area(
-        "Interpretation (adult-readable meaning)",
-        value=saved["interpretation"],
-        height=150,
-        key=field_key("interpretation"),
-    )
+    if review_mode == "Compare":
+        render_comparison(
+            submission.ai_transcription or "",
+            current["transcription"],
+            "Verbatim Transcription",
+        )
+
+        st.divider()
+
+        render_comparison(
+            submission.ai_interpretation or "",
+            current["interpretation"],
+            "Adult-readable Interpretation",
+        )
+
+    else:
+        st.text_area(
+            "Transcription (what the student wrote)",
+            value=saved["transcription"],
+            height=150,
+            key=field_key("transcription"),
+        )
+
+        st.text_area(
+            "Interpretation (adult-readable meaning)",
+            value=saved["interpretation"],
+            height=150,
+            key=field_key("interpretation"),
+        )
 
     st.text_area(
         "Teacher notes (optional)",
