@@ -5,7 +5,8 @@ import re
 def compare_texts(original: str, revised: str) -> dict:
     """Compare two texts at the word level."""
 
-    tokenize = lambda text: re.findall(r"\w+|[^\w\s]|\s+", text)
+    def tokenize(text):
+        return re.findall(r"\w+|[^\w\s]|\s+", text)
 
     old_tokens = tokenize(original or "")
     new_tokens = tokenize(revised or "")
