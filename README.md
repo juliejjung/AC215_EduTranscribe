@@ -121,7 +121,7 @@ Review priority and document chat appear when the backend and frontend are start
 
 ### Using the API
 
-The backend's interactive API docs are at <http://127.0.0.1:8000/docs>. The endpoints are summarized in the [API contract](docs/ms4/application_design.md#6-api-contract).
+The backend's interactive API docs are at <http://127.0.0.1:8000/docs>. The endpoints are summarized in the [API contract](docs/ms4/application_design.md#api-contract).
 
 ### Data privacy
 
