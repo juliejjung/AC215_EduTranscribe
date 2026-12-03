@@ -1,18 +1,25 @@
-from core.review_priority import assess
 import os
 import streamlit as st
+import json
 from core.api_client import APIClientError, HttpClient
 # local imports
+from core.api_client import APIClientError, HttpClient
 from core.display import (
     AI_STATUS_LABELS,
     INSTRUMENT_LABELS,
     REVIEW_STATUS_LABELS,
+    latest_review_priority,
 )
 from core.navigation import DASHBOARD_PAGE
 from core.schemas import AIStatus, ReviewStatus, Submission, TeacherReview
 
 # Editable review fields (also the TeacherReview field names)
 FIELDS = ("transcription", "interpretation", "notes", "flagged")
+
+from core.api_client import get_client
+
+if "client" not in st.session_state:
+    st.session_state.client = get_client()
 
 client = st.session_state.client
 
@@ -224,10 +231,6 @@ st.caption(
     f"AI status: {AI_STATUS_LABELS[submission.ai_status]} · "
     f"Review status: {REVIEW_STATUS_LABELS[submission.review_status]}"
 )
-if os.getenv("ENABLE_PRIORITY_REVIEW", "false").lower() == "true":
-    priority = assess(submission)
-    st.caption(f"Review priority: {priority.label}")
-
 
 # Show confirmation from a previously saved review
 saved_message = st.session_state.pop("review_saved_message", None)
@@ -270,23 +273,109 @@ with image_col:
 with review_col:
     st.subheader("AI Output")
 
+    # Preserve the existing frontend review-priority display.
+    if os.getenv("ENABLE_PRIORITY_REVIEW", "false").lower() == "true":
+        from core import review_priority as frontend_priority
+
+        assessment = frontend_priority.assess(submission)
+
+        st.caption(
+            f"Review priority: {assessment.label}"
+        )
+
+    # Show the Milestone 4 V5 review-priority assessment.
+    if isinstance(client, HttpClient):
+        st.markdown("#### AI Review Priority")
+
+        try:
+            ocr_runs = client.get_ocr_runs(record_id)
+
+            # The backend returns OCR history newest first.
+            # Do not reuse an older score for a newer run.
+            latest_run = ocr_runs[0] if ocr_runs else None
+
+            if latest_run is None:
+                st.caption("Priority not assessed: no OCR runs found.")
+
+            elif latest_run.get("status") != "completed":
+                st.caption(
+                    "Priority not assessed: latest OCR run "
+                    "is not completed."
+                )
+
+            else:
+                raw = latest_run.get("priority_assessment_json")
+
+                if isinstance(raw, str):
+                    try:
+                        assessment = json.loads(raw)
+                    except json.JSONDecodeError:
+                        assessment = None
+                elif isinstance(raw, dict):
+                    assessment = raw
+                else:
+                    assessment = None
+
+                if not isinstance(assessment, dict):
+                    st.caption(
+                        "Priority not assessed: no V5 classifier "
+                        "result is available for this run."
+                    )
+
+                elif assessment.get("status") == "scored":
+                    score = assessment.get("score")
+                    threshold = assessment.get("threshold", 0.5)
+
+                    if score is None:
+                        st.caption("Priority score unavailable.")
+                    else:
+                        score = float(score)
+                        threshold = float(threshold)
+
+                        if score >= threshold:
+                            st.warning("Priority review recommended")
+                        else:
+                            st.info("Not prioritized by classifier")
+
+                        st.metric(
+                            "Review-priority score",
+                            f"{score:.3f}",
+                        )
+
+                        st.caption(
+                            f"Model: {assessment.get('model_id', 'Unknown')}"
+                        )
+
+                        st.caption(
+                            "Advisory recommendation only. "
+                            "All writing samples remain eligible "
+                            "for teacher review."
+                        )
+
+                else:
+                    reason = assessment.get(
+                        "reason", "No reason provided"
+                    )
+                    st.caption(f"Priority not assessed: {reason}")
+
+        except APIClientError:
+            st.caption("Review priority is currently unavailable.")
+
     # Allow OCR only when explicitly enabled.
     ocr_enabled = (
         isinstance(client, HttpClient)
         and os.getenv("ENABLE_OCR_ACTION", "false").lower() == "true"
     )
 
-    if ocr_enabled:
+    if ocr_enabled and submission.ai_status != AIStatus.COMPLETED:
         if st.button(
-            "Run OCR again" if submission.ai_status == AIStatus.COMPLETED else "Run OCR",
+            "Run OCR",
             type="primary",
             key=f"run_ocr_{record_id}",
-            disabled=has_unsaved_changes,
         ):
             try:
                 with st.spinner("Transcribing handwriting..."):
-                    receipt = client.transcribe_document(record_id)
-                st.session_state[f"ocr_receipt_{record_id}"] = receipt
+                    client.transcribe_document(record_id)
 
                 # Clear old review fields before refreshing.
                 for field in FIELDS:
@@ -296,23 +385,6 @@ with review_col:
 
             except APIClientError as exc:
                 st.error(f"OCR transcription failed. {exc}")
-
-        if has_unsaved_changes:
-            st.caption("Save your edits before running OCR again.")
-
-    receipt = st.session_state.get(f"ocr_receipt_{record_id}")
-    if receipt:
-        memory = receipt.get("memory", {})
-        if memory.get("enabled"):
-            count = memory.get("retrieved_review_count", 0)
-            st.caption(f"This OCR request used {count} saved teacher feedback example(s).")
-        else:
-            st.caption("Teacher feedback memory was off for this OCR request.")
-        with st.expander("Last OCR request details"):
-            result = receipt.get("ocr_result", {})
-            st.write("Prompt version:", result.get("prompt_version") or "Not reported")
-            st.write("Model:", result.get("model") or "Not reported")
-            st.write("Run:", receipt.get("run_id"))
 
     if submission.ai_status != AIStatus.COMPLETED:
         st.info(
@@ -386,8 +458,3 @@ with review_col:
         st.text(submission.ai_transcription)
         st.markdown("**Interpretation**")
         st.text(submission.ai_interpretation)
-
-
-if isinstance(client, HttpClient) and os.getenv("ENABLE_CHAT_MEMORY", "false").lower() == "true":
-    from core.document_chat import render_document_chat
-    render_document_chat(client, record_id, has_unsaved_changes)

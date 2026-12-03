@@ -68,7 +68,7 @@ class HttpClient:
 
             token = id_token.fetch_id_token(
                 Request(),
-                self.base_url,
+                os.getenv("API_AUTH_AUDIENCE") or self.base_url,
             )
 
             return {
