@@ -129,4 +129,8 @@ Student PDFs, page images, manifests, databases, and credentials belong in autho
 
 ## MS4 OCR, Review Priority, and Memory
 
-See [V5 OCR, nine-feature review priority, and document chat memory](docs/ms4/ocr-priority-memory.md) for the selected MS4 behavior, development results, configuration flags, and verification limits. This supplements the team's setup, application design, and testing documentation.
+- **V5 OCR:** Produces separate verbatim transcriptions and adult-readable interpretations using the selected, frozen prompt.
+- **Review priority:** Integrates the nine-feature classifier trained on Vertex AI into backend inference, with advisory scores available in the teacher interface.
+- **Reviews and memory:** Preserves teacher corrections and adds persistent, document-scoped chat history. Cross-document feedback remains disabled by default for OCR.
+
+See [implementation details and development results](docs/ms4/ocr-priority-memory.md) for evaluation results, configuration, and current verification limitations.
