@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -26,6 +27,10 @@ from app.database import (
     get_saved_submission,
     get_submission_priority,
     save_teacher_review,
+    list_image_annotations,
+    create_image_annotation,
+    update_image_annotation,
+    delete_image_annotation,
     create_ocr_run,
     fail_ocr_run,
     get_ocr_history,
@@ -721,6 +726,15 @@ UPLOADED_STATUS = "uploaded"
 # statuses whose student is known, so the record can be listed and reviewed
 VERIFIED_STATUSES = {"matched", UPLOADED_STATUS}
 
+# Local-only support for annotation testing with frontend synthetic records.
+# Keep disabled in deployed environments.
+ALLOW_SYNTHETIC_ANNOTATION_RECORDS = (
+    os.getenv("ALLOW_SYNTHETIC_ANNOTATION_RECORDS", "false").lower() == "true"
+)
+SYNTHETIC_RECORD_ID_PATTERN = re.compile(
+    r"\d{6}_(?:BEAVER|TEWL|WIAT|ONEDAY|PETS)"
+)
+
 # page_root of uploaded scans: their page paths are relative to UPLOAD_DIR
 UPLOADS_ROOT = "uploads"
 
@@ -816,6 +830,31 @@ def get_record(record_id: str) -> dict:
         404,
         "Record not found",
     )
+
+
+def get_annotation_record(record_id: str) -> dict:
+    """Resolve a real record, or an explicitly enabled local mock record.
+
+    Synthetic records are accepted only when the processed manifest is
+    unavailable, the local opt-in flag is enabled, and the ID matches the
+    frontend's known synthetic-record format. This does not change the
+    normal submission, review, OCR, or document endpoints.
+    """
+    try:
+        return get_record(record_id)
+    except HTTPException as exc:
+        if (
+            exc.status_code != 503
+            or not ALLOW_SYNTHETIC_ANNOTATION_RECORDS
+            or SYNTHETIC_RECORD_ID_PATTERN.fullmatch(record_id) is None
+        ):
+            raise
+
+        return {
+            "record_id": record_id,
+            "student_data_match_status": "matched",
+            "_synthetic_mock_record": True,
+        }
 
 
 # --------------------------------------------------
@@ -1272,6 +1311,148 @@ def submit_teacher_review(
 
     return to_submission(row)
 
+# --------------------------------------------------
+# Handwriting image annotation endpoints
+# --------------------------------------------------
+
+class ImageAnnotationCreate(BaseModel):
+    page_number: int
+    x: int
+    y: int
+    note: str
+
+
+class ImageAnnotationUpdate(BaseModel):
+    note: str
+
+
+@app.get("/submissions/{record_id}/annotations")
+def list_annotations(
+    record_id: str,
+    page_number: int,
+):
+    """Retrieve annotations for a handwriting page."""
+
+    row = get_annotation_record(record_id)
+
+    if not 1 <= page_number <= MAX_PDF_PAGES:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid page number",
+        )
+
+    if row.get("student_data_match_status") not in VERIFIED_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail="Submission metadata is not verified",
+        )
+
+    return {
+        "record_id": record_id,
+        "page_number": page_number,
+        "annotations": list_image_annotations(
+            record_id,
+            page_number,
+        ),
+    }
+
+
+@app.post(
+    "/submissions/{record_id}/annotations",
+    status_code=201,
+)
+def create_annotation(
+    record_id: str,
+    annotation: ImageAnnotationCreate,
+):
+    """Create a handwriting image annotation."""
+
+    row = get_annotation_record(record_id)
+
+    if row.get("student_data_match_status") not in VERIFIED_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail="Submission metadata is not verified",
+        )
+
+    if row.get("_synthetic_mock_record"):
+        valid_page = 1 <= annotation.page_number <= MAX_PDF_PAGES
+    else:
+        page_paths = json.loads(
+            row.get("rendered_page_paths") or "[]"
+        )
+        valid_page = (
+            isinstance(page_paths, list)
+            and 1 <= annotation.page_number <= len(page_paths)
+        )
+
+    if not valid_page:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid page number",
+        )
+
+    if annotation.x < 0 or annotation.y < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Image coordinates must be non-negative",
+        )
+
+    if not annotation.note.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Note cannot be empty",
+        )
+
+    return create_image_annotation(
+        record_id=record_id,
+        page_number=annotation.page_number,
+        x=annotation.x,
+        y=annotation.y,
+        note=annotation.note.strip(),
+    )
+
+
+@app.patch("/annotations/{annotation_id}")
+def edit_annotation(
+    annotation_id: str,
+    annotation: ImageAnnotationUpdate,
+):
+    """Update an existing handwriting annotation."""
+
+    if not annotation.note.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Note cannot be empty",
+        )
+
+    updated = update_image_annotation(
+        annotation_id,
+        annotation.note.strip(),
+    )
+
+    if updated is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Annotation not found",
+        )
+
+    return updated
+
+
+@app.delete("/annotations/{annotation_id}")
+def remove_annotation(annotation_id: str):
+    """Delete a handwriting annotation."""
+
+    deleted = delete_image_annotation(annotation_id)
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail="Annotation not found",
+        )
+
+    return {"deleted": True}
 
 # --------------------------------------------------
 # MS3: Run-specific teacher review history
