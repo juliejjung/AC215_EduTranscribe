@@ -126,3 +126,7 @@ The backend's interactive API docs are at <http://127.0.0.1:8000/docs>. The endp
 ### Data privacy
 
 Student PDFs, page images, manifests, databases, and credentials belong in authorized storage outside Git. Use synthetic inputs for shared demonstrations and obtain authorization before sending student data to an external model provider.
+
+## MS4 OCR, Review Priority, and Memory
+
+See [V5 OCR, nine-feature review priority, and document chat memory](docs/ms4/ocr-priority-memory.md) for the selected MS4 behavior, development results, configuration flags, and verification limits. This supplements the team's setup, application design, and testing documentation.
