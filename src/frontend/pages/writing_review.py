@@ -388,6 +388,7 @@ def render_clickable_page(page: int) -> None:
 
         result = streamlit_image_coordinates(
             display_image,
+            width=min(450, display_image.width),
             key=(
                 f"annotation_image_{record_id}_{page}_"
                 f"{st.session_state[version_key]}"
