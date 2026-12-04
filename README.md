@@ -126,3 +126,11 @@ The backend's interactive API docs are at <http://127.0.0.1:8000/docs>. The endp
 ### Data privacy
 
 Student PDFs, page images, manifests, databases, and credentials belong in authorized storage outside Git. Use synthetic inputs for shared demonstrations and obtain authorization before sending student data to an external model provider.
+
+## MS4 OCR, Review Priority, and Memory
+
+- **V5 OCR:** Produces separate verbatim transcriptions and adult-readable interpretations using the selected, frozen prompt.
+- **Review priority:** Integrates the nine-feature classifier trained on Vertex AI into backend inference, with advisory scores available in the teacher interface.
+- **Reviews and memory:** Preserves teacher corrections and adds persistent, document-scoped chat history. Cross-document feedback remains disabled by default for OCR.
+
+See [implementation details and development results](docs/ms4/ocr-priority-memory.md) for evaluation results, configuration, and current verification limitations.
