@@ -125,3 +125,9 @@ Focused tests cover frozen prompt identity, structured single/multi-page request
 These checks use synthetic inputs and mocked model/network responses. Application-wide counts, coverage, CI, and end-to-end commands belong in the [team testing guide](testing.md).
 
 **Live verification status, December 3, 2026:** a fresh OCR request in the deployed test application returned a server error. Its cause remains unresolved without runtime logs. The code and development results above do not establish that the current live OCR-to-priority workflow has passed acceptance. After resolving that error, verify a fresh OCR result and its assessment, save/reload a review, and reopen a document conversation. Student scans, reference text, teacher exports, conversations, and credentials remain outside this documentation package.
+
+### Additional live application evidence
+
+The screenshot below shows a completed WIAT OCR result and a review-priority score of 0.243 from `ms4-v5-nine-feature-logistic`. Cross-document teacher-feedback retrieval was off for this request. This confirms successful transcription and scoring for this sample; review persistence and document chat require separate verification.
+
+![Completed OCR and nine-feature review-priority scoring](screenshots/ms4-ocr-priority-success.png)
