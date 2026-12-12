@@ -1,4 +1,6 @@
 
+import json
+import pandas as pd
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,7 +18,7 @@ SECOND_RECORD = "900001_TEWL"
 LAST_RECORD = "900005_WIAT"
 
 
-# Start the app (Class Dashboard) with mock mode
+# Start the app (Writing Workspace) with mock mode
 def run_app(monkeypatch) -> AppTest:
     monkeypatch.delenv("API_BASE_URL", raising=False)
     at = AppTest.from_file(APP_PATH, default_timeout=30)
@@ -34,18 +36,22 @@ def open_review(at: AppTest, record_id: str) -> AppTest:
 
 # Return the dashboard table as a DataFrame
 def dashboard_table(at: AppTest):
-    return at.dataframe[0].value
+    elements = at.get("bidi_component")
+    if not elements:
+        return pd.DataFrame(columns=["Student ID", "Transcription preview"])
+    rows = json.loads(elements[0].proto.json)["rows"]
+    return pd.DataFrame([{"Student ID": row["student"], "Transcription preview": row["preview"]} for row in rows])
 
 
-# ---------- Class Dashboard ----------
+# ---------- Writing Workspace ----------
 
 
-# Test that the app opens on the Class Dashboard
+# Test that the app opens on the Writing Workspace
 def test_app_opens_on_dashboard(monkeypatch):
     at = run_app(monkeypatch)
 
     assert not at.exception
-    assert at.title[0].value == "📋 Class Dashboard"
+    assert at.title[0].value == "Writing Workspace"
     assert len(dashboard_table(at)) == 9
 
 
@@ -81,10 +87,9 @@ def test_transcription_preview(monkeypatch):
     table = dashboard_table(run_app(monkeypatch))
     previews = table.set_index("Student ID")["Transcription preview"]
 
-    assert all(len(text) <= 46 for text in table["Transcription preview"])
-    # long text is shortened, missing AI output shows a dash
-    assert previews["900002"].iloc[0].endswith("…")
-    assert "—" in set(table["Transcription preview"])
+    assert all(len(text) <= 91 for text in table["Transcription preview"])
+    assert any(text.startswith("my favrit game") for text in previews["900002"])
+    assert "—" in table["Transcription preview"].values
 
 
 # Test that every row has a handwriting thumbnail image
@@ -93,20 +98,13 @@ def test_thumbnails_disabled_for_dashboard_performance(monkeypatch):
     table = dashboard_table(run_app(monkeypatch))
 
     assert not table.empty
-    assert table["Handwriting"].isna().all()
+    assert "Handwriting" not in table.columns
 
 
-# Test that the dashboard shows the sidebar link
-# (AppTest only reports sidebar content on an app's first run, so hiding the
-# link on Writing Review, after a page switch, is checked manually)
-def test_sidebar_navigation_on_dashboard(monkeypatch):
+def test_dashboard_has_no_sidebar_navigation(monkeypatch):
     at = run_app(monkeypatch)
-
-    assert len(at.exception) == 0
-    assert len(at.sidebar.get("page_link")) == 0
-
-    # Streamlit navigation is provided through st.navigation()
-    # rather than an explicit st.page_link().
+    assert not at.exception
+    assert not at.sidebar.get("page_link")
 
 
 # ---------- Writing Review ----------
@@ -117,8 +115,8 @@ def test_review_shows_selected_sample(monkeypatch):
     at = open_review(run_app(monkeypatch), "900002_WIAT")
 
     assert not at.exception
-    assert at.title[0].value == "📝 Student 900002 · WIAT"
-    assert len(at.selectbox) == 0
+    assert at.title[0].value == "Student 900002 · WIAT"
+    assert [w.label for w in at.selectbox] == ["Handwriting page"]
 
 
 # Test that saving updates the status and keeps the same sample open
@@ -129,9 +127,9 @@ def test_save_review_updates_status(monkeypatch):
     at.button(key="save_review").click().run()
 
     assert not at.exception
-    assert at.title[0].value == "📝 Student 900002 · WIAT"
+    assert at.title[0].value == "Student 900002 · WIAT"
     assert at.success[0].value.endswith("Status: Edited")
-    assert "Review status: Edited" in at.caption[1].value
+    assert any("Edited</span>" in m.value for m in at.markdown)
 
 
 # Test Previous / Next buttons and their disabled state at the list ends
@@ -142,10 +140,10 @@ def test_previous_next(monkeypatch):
     assert at.caption[0].value == "Sample 1 of 9"
 
     at.button(key="next").click().run()
-    assert at.title[0].value == "📝 Student 900001 · TEWL"
+    assert at.title[0].value == "Student 900001 · TEWL"
 
     at.button(key="previous").click().run()
-    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.title[0].value == "Student 900001 · Beaver"
 
     at = open_review(at, LAST_RECORD)
     assert at.button(key="next").disabled
@@ -161,7 +159,7 @@ def test_previous_next_follow_dashboard_list(monkeypatch):
     assert at.caption[0].value == "Sample 1 of 2"
 
     at.button(key="next").click().run()
-    assert at.title[0].value == "📝 Student 900005 · WIAT"
+    assert at.title[0].value == "Student 900005 · WIAT"
 
 
 # Test that Save and Next saves the review and opens the next sample
@@ -172,7 +170,7 @@ def test_save_and_next(monkeypatch):
     at.button(key="save_and_next").click().run()
 
     assert not at.exception
-    assert at.title[0].value == "📝 Student 900001 · TEWL"
+    assert at.title[0].value == "Student 900001 · TEWL"
     assert "Student 900001 · Beaver" in at.success[0].value
 
     saved = at.session_state["client"].get_submission(FIRST_RECORD)
@@ -187,7 +185,7 @@ def test_unsaved_changes_block_navigation(monkeypatch):
     at.button(key="next").click().run()
 
     # still on the same sample with the edit kept, and the dialog is open
-    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.title[0].value == "Student 900001 · Beaver"
     assert at.text_area(key=f"notes_{FIRST_RECORD}").value == "Draft note"
     assert at.button(key="dialog_save")
 
@@ -200,7 +198,7 @@ def test_unsaved_changes_save_and_continue(monkeypatch):
     at.button(key="next").click().run()
     at.button(key="dialog_save").click().run()
 
-    assert at.title[0].value == "📝 Student 900001 · TEWL"
+    assert at.title[0].value == "Student 900001 · TEWL"
     saved = at.session_state["client"].get_submission(FIRST_RECORD)
     assert saved.teacher_notes == "Draft note"
 
@@ -213,7 +211,7 @@ def test_unsaved_changes_stay(monkeypatch):
     at.button(key="next").click().run()
     at.button(key="dialog_stay").click().run()
 
-    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.title[0].value == "Student 900001 · Beaver"
     assert at.text_area(key=f"notes_{FIRST_RECORD}").value == "Draft note"
     assert "leave_request" not in at.session_state
 
@@ -226,7 +224,7 @@ def test_unsaved_changes_discard(monkeypatch):
     at.button(key="next").click().run()
     at.button(key="dialog_discard").click().run()
 
-    assert at.title[0].value == "📝 Student 900001 · TEWL"
+    assert at.title[0].value == "Student 900001 · TEWL"
     saved = at.session_state["client"].get_submission(FIRST_RECORD)
     assert saved.teacher_notes is None
 
@@ -243,7 +241,7 @@ def test_back_to_dashboard(monkeypatch):
     at.button(key="back").click().run()
 
     assert not at.exception
-    assert at.title[0].value == "📋 Class Dashboard"
+    assert at.title[0].value == "Writing Workspace"
 
 
 # Test that samples without AI output still allow Previous / Next
@@ -255,7 +253,7 @@ def test_review_without_ai_output(monkeypatch):
     assert not at.button(key="next").disabled
 
     at.button(key="next").click().run()
-    assert at.title[0].value == "📝 Student 900003 · TEWL"
+    assert at.title[0].value == "Student 900003 · TEWL"
 
 
 # Test the message shown when the review page is opened with no selection
@@ -293,7 +291,7 @@ def test_save_failure_preserves_edits(monkeypatch):
         at.button(key="save_review").click().run()
 
     assert not at.exception
-    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.title[0].value == "Student 900001 · Beaver"
     assert at.text_area(key=f"notes_{FIRST_RECORD}").value == draft
     assert any("Review was not saved" in e.value for e in at.error)
 
@@ -313,7 +311,7 @@ def test_save_and_next_failure_stays_on_sample(monkeypatch):
         at.button(key="save_and_next").click().run()
 
     assert not at.exception
-    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.title[0].value == "Student 900001 · Beaver"
     assert at.text_area(key=f"notes_{FIRST_RECORD}").value == draft
     assert any("Review was not saved" in e.value for e in at.error)
 
@@ -334,6 +332,50 @@ def test_dialog_save_failure_stays_on_sample(monkeypatch):
         at.button(key="dialog_save").click().run()
 
     assert not at.exception
-    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.title[0].value == "Student 900001 · Beaver"
     assert at.text_area(key=f"notes_{FIRST_RECORD}").value == draft
     assert any("Review was not saved" in e.value for e in at.error)
+
+
+def test_open_essay_button_opens_exact_record_and_preserves_queue(monkeypatch):
+    at = run_app(monkeypatch)
+    assert not at.dataframe
+    at.session_state["essay_table"] = {"open": {"record_id": "900002_WIAT", "visible": 25}}
+    at.run()
+    assert not at.exception
+    assert at.title[0].value == "Student 900002 · WIAT"
+    assert at.session_state["selected_record_id"] == "900002_WIAT"
+    assert len(at.session_state["review_queue"]) == 9
+
+
+def test_table_passes_compact_metadata_and_initial_render_limit(monkeypatch):
+    from core.mock_client import MockClient
+    sample = MockClient().list_submissions()[0]
+    rows = [sample.model_copy(update={"record_id": f"{900100+i}_BEAVER", "student_id": str(900100+i)}) for i in range(100)]
+    monkeypatch.setattr(MockClient, "list_submissions", lambda self: rows)
+    at = run_app(monkeypatch)
+    data = json.loads(at.get("bidi_component")[0].proto.json)
+    assert len(data["rows"]) == 100
+    assert data["initial_visible"] == 25
+    assert [w.label for w in at.selectbox] == ["Sort by"]
+    assert not at.metric
+    assert not any("ai_interpretation" in row for row in data["rows"])
+
+
+def test_review_status_counts_and_no_duplicate_queue(monkeypatch):
+    from core.schemas import ReviewStatus
+    at = run_app(monkeypatch)
+    statuses = at.multiselect(key="dashboard_statuses")
+    assert "Not reviewed (6)" in statuses.options
+    assert "Approved (1)" in statuses.options
+    assert not at.segmented_control
+    statuses.set_value([ReviewStatus.APPROVED]).run()
+    assert len(dashboard_table(at)) == 1
+
+
+def test_component_cannot_open_record_outside_filtered_list(monkeypatch):
+    at = run_app(monkeypatch)
+    at.text_input(key="search").set_value("900001").run()
+    at.session_state["essay_table"] = {"open": {"record_id": "900002_WIAT", "visible": 25}}
+    at.run()
+    assert at.title[0].value == "Writing Workspace"

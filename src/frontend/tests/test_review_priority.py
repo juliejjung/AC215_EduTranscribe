@@ -86,15 +86,16 @@ def test_dashboard_priority_filter_and_review_page(monkeypatch):
     app=Path(__file__).resolve().parents[1]/'app.py'
     at=AppTest.from_file(str(app),default_timeout=30).run()
     assert not at.exception
-    table=at.dataframe[0].value;assert 'Review priority' in table
+    from test_pages import dashboard_table
+    table=dashboard_table(at);assert len(table) == 9
     control=next(w for w in at.multiselect if w.label=='Review priority')
     control.set_value([HIGH]).run()
-    assert len(at.dataframe[0].value)==1
-    assert at.dataframe[0].value.iloc[0]['Student ID']=='900005'
+    assert len(dashboard_table(at))==1
+    assert dashboard_table(at).iloc[0]['Student ID']=='900005'
     at.session_state.selected_record_id='900005_WIAT'
     at.switch_page('pages/writing_review.py').run()
     assert not at.exception
-    assert any('Review priority: High priority' in c.value for c in at.caption)
+    assert any('Priority: High' in c.value for c in at.markdown)
 
 
 def test_new_record_uses_backend_assessment_without_cached_features():

@@ -15,6 +15,10 @@ FEATURES_SHA = '2302e20ff5b96830462469e5c1491843c90592954b45ee184231749c4513b648
 HIGH = 'High priority'
 STANDARD = 'Standard priority'
 UNSCORED = 'Not scored'
+LABELS = {HIGH: 'High', STANDARD: 'Standard', UNSCORED: 'Not assessed'}
+
+def display_priority(submission):
+    return LABELS[assess(submission).label]
 
 @dataclass(frozen=True)
 class Assessment:
@@ -84,10 +88,10 @@ def assess(submission):
 def prioritize(submissions):
     """Keep follow-ups and unreviewed writing first; never change review status."""
     assessed={s.record_id:assess(s) for s in submissions}
-    if not any(a.score is not None for a in assessed.values()):return list(submissions)
     def key(s):
         status=s.review_status
         group=0 if status=='flagged' else 1 if status=='not_reviewed' else 2
         a=assessed[s.record_id]
-        return group, a.score is None, -(a.score if a.score is not None else 0)
+        rank = {HIGH: 0, UNSCORED: 1, STANDARD: 2}[a.label]
+        return group, rank, -(a.score if a.score is not None else 0)
     return sorted(submissions,key=key)
