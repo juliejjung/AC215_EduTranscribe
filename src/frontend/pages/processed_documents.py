@@ -10,7 +10,7 @@ API_BASE_URL = os.getenv(
     "http://127.0.0.1:8000"
 ).rstrip("/")
 
-if st.button("← Back to Dashboard", key="processed_back"):
+if st.button("← Back to Writing Workspace", key="processed_back"):
     st.switch_page(DASHBOARD_PAGE)
 
 st.title("Processed Handwriting Documents")

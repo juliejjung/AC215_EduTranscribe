@@ -5,6 +5,7 @@ Requires frontend dependencies, pytest and Playwright; no backend/model is calle
 import os
 from pathlib import Path
 import socket
+import shutil
 import subprocess
 import sys
 import time
@@ -16,6 +17,7 @@ import requests
 def test_return_position_clear_filters_and_ocr_retry(tmp_path):
     frontend = Path(__file__).resolve().parents[2] / 'src' / 'frontend'
     (tmp_path/'pages').symlink_to(frontend/'pages', target_is_directory=True)
+    shutil.copytree(frontend/'.streamlit', tmp_path/'.streamlit')
     harness = tmp_path/'app.py'
     harness.write_text('''
 import time
@@ -38,7 +40,9 @@ class LocalClient(HttpClient):
     def create_image_annotation(self,**kwargs):return self.mock.create_image_annotation(**kwargs)
     def update_image_annotation(self,**kwargs):return self.mock.update_image_annotation(**kwargs)
     def delete_image_annotation(self,*args):return self.mock.delete_image_annotation(*args)
-    def submit_review(self,*args):return self.mock.submit_review(*args)
+    def submit_review(self,*args):
+        time.sleep(1.2)
+        return self.mock.submit_review(*args)
     def transcribe_document(self,rid):
         self.attempts+=1;time.sleep(3)
         if self.attempts==1:raise APIClientError('Synthetic OCR timeout')
@@ -65,6 +69,11 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     page=browser.new_page(viewport={'width':1440,'height':900});page.goto(url)
                     table=page.get_by_role('table',name='Writing samples')
                     expect(table).to_be_visible(timeout=20000)
+                    main_box=page.locator('[data-testid=stMain]').bounding_box()
+                    header_box=page.locator('[data-testid=stHeader]').bounding_box()
+                    assert main_box['y']>=header_box['y']+header_box['height']-1
+                    expect(page.get_by_text('Sort by',exact=True)).to_be_visible()
+                    assert table.locator('tbody td.student').first.evaluate('e=>parseFloat(getComputedStyle(e).fontSize)')>=16
                     page.get_by_text('25 of 201 essays',exact=True).scroll_into_view_if_needed()
                     expect(table.locator('tbody tr')).to_have_count(50)
                     target=page.get_by_role('button',name='Open Student 900130, Beaver',exact=True)
@@ -83,8 +92,19 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     assert changes.get_by_role('button',name='Save review',exact=True).count()==0
                     changes.get_by_role('button',name='Close',exact=True).last.click()
                     expect(field).to_have_value('Teacher correction')
+                    page.evaluate("""() => {
+                        window.__staleSeen=0;window.__fadeSeen=0;
+                        window.__fadeCheck=setInterval(()=>{
+                            const stale=[...document.querySelectorAll('[data-stale="true"]')];
+                            window.__staleSeen+=stale.length;
+                            window.__fadeSeen+=stale.filter(el=>Number(getComputedStyle(el).opacity)<.99).length;
+                        },20);
+                    }""")
                     page.get_by_role('button',name='Save review',exact=True).click()
                     expect(page.get_by_text('Saved',exact=True)).to_be_visible()
+                    assert page.evaluate('window.__staleSeen')>0
+                    assert page.evaluate('window.__fadeSeen')==0
+                    page.evaluate('clearInterval(window.__fadeCheck)')
                     canvas=page.locator('canvas[aria-label="Handwriting page with numbered note pins"]')
                     expect(canvas).to_be_visible()
                     w,h=canvas.evaluate('(e)=>[e.width,e.height]');x,y=round(w*.27),round(h*.31)
@@ -119,10 +139,30 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     expect(page.get_by_text('100%',exact=True)).to_be_visible()
                     page.get_by_role('button',name='Reset view',exact=True).click()
                     expect(canvas).to_have_attribute('width',str(w))
-                    page.get_by_role('button',name='← Back to Dashboard',exact=True).click()
+                    page.get_by_role('button',name='← Back to Writing Workspace',exact=True).click()
                     row=table.locator('tr[data-record-id="900130_BEAVER"]')
+                    expect(row).to_be_visible()
+                    # Reproduce a late navigation scroll reset after the table mounts.
+                    page.evaluate("setTimeout(()=>{document.querySelector('[data-testid=stMain]').scrollTop=0},100)")
+                    page.wait_for_timeout(1000)
                     expect(row).to_be_in_viewport()
                     assert abs(row.bounding_box()['y']-before)<12
+                    page.get_by_role('combobox',name='Sort by',exact=True).click()
+                    page.keyboard.press('ArrowDown')
+                    page.keyboard.press('Enter')
+                    next_essay=page.get_by_role('button',name='Open Student 900140, Beaver',exact=True)
+                    if not next_essay.count():
+                        page.get_by_role('button',name='Load more',exact=True).click()
+                    next_essay.click()
+                    page.get_by_role('textbox',name='Teacher notes (optional)',exact=True).fill('Review moves this row to the end')
+                    page.get_by_role('button',name='Save review',exact=True).click()
+                    expect(page.get_by_text('Saved',exact=True)).to_be_visible()
+                    page.get_by_role('button',name='← Back to Writing Workspace',exact=True).click()
+                    moved=table.locator('tr[data-record-id="900140_BEAVER"]')
+                    expect(moved).to_be_visible()
+                    page.wait_for_timeout(900)
+                    expect(moved).to_be_in_viewport()
+                    assert table.locator('tbody tr').count()>50
                     page.get_by_role('textbox',name='Search',exact=True).fill('900999')
                     page.get_by_role('textbox',name='Search',exact=True).press('Enter')
                     expect(table.locator('tbody tr')).to_have_count(1)
@@ -142,6 +182,25 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     page.get_by_role('button',name='Try again',exact=True).click()
                     expect(page.get_by_role('button',name='Transcribing…',exact=True)).to_be_disabled()
                     expect(page.get_by_role('textbox',name='Transcription (what the student wrote)',exact=True)).to_have_value('A new synthetic transcription',timeout=12000)
+                    phone=browser.new_page(viewport={'width':390,'height':844})
+                    phone.goto(url)
+                    expect(phone.get_by_role('heading',name='Writing Workspace',exact=True)).to_be_visible()
+                    expect(phone.get_by_role('table',name='Writing samples')).to_be_visible()
+                    body_box=phone.locator('[data-testid=stMain]').bounding_box()
+                    toolbar_box=phone.locator('[data-testid=stHeader]').bounding_box()
+                    assert body_box['y']>=toolbar_box['y']+toolbar_box['height']-1
+                    for width in (1440, 1280, 1152, 960, 750, 600, 390):
+                        phone.set_viewport_size({'width': width, 'height': 844})
+                        phone.wait_for_timeout(100)
+                        grid = phone.get_by_role('table', name='Writing samples')
+                        # Statuses/actions must fit intact; only preview may truncate.
+                        overflow = grid.evaluate("""table => [...table.querySelectorAll('th,td')]
+                            .filter(e => e.getBoundingClientRect().width && !e.classList.contains('preview'))
+                            .filter(e => e.scrollWidth > e.clientWidth + 1 || getComputedStyle(e).whiteSpace !== 'nowrap')
+                            .map(e => e.textContent)""")
+                        assert not overflow, (width, overflow)
+                        assert grid.evaluate('t => t.parentElement.scrollHeight <= t.parentElement.clientHeight + 1')
+                        assert phone.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 finally:
                     browser.close()
         finally:

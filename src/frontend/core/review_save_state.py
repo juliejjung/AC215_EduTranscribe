@@ -3,7 +3,7 @@ import streamlit.components.v2 as components
 
 _status = components.component(
     'review_save_state', html='<span role="status" aria-live="polite"></span>',
-    css='span{font-family:inherit;font-size:14px;color:#525252;} .dirty{color:#171717;font-weight:650;}',
+    css='span{font-family:inherit;font-size:16px;color:#525252;} .dirty{color:#171717;font-weight:650;}',
     js='''export default function({data,parentElement}) {
         const label=parentElement.querySelector('span');let dirty=!!data.dirty;
         function paint(){label.textContent=dirty?'Unsaved changes':data.label;label.className=dirty?'dirty':'';}

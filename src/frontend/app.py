@@ -19,7 +19,7 @@ if "client" not in st.session_state:
 
 dashboard_page = st.Page(
     DASHBOARD_PAGE,
-    title="Class Dashboard",
+    title="Writing Workspace",
     default=True,
 )
 review_page = st.Page(

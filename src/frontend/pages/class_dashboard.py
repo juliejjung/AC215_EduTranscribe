@@ -1,5 +1,6 @@
 """Compact, filterable writing list with explicit single-essay actions."""
 from collections import Counter
+import uuid
 
 import streamlit as st
 
@@ -13,7 +14,7 @@ client = st.session_state.client
 priority_enabled = True
 heading, add = st.columns([4, 1], vertical_alignment="center")
 with heading:
-    st.title("Class Dashboard")
+    st.title("Writing Workspace")
 with add:
     if st.button("＋ Add scan", key="add_scan", type="primary", width="stretch"):
         st.switch_page(UPLOAD_PAGE)
@@ -33,6 +34,7 @@ def remember_filter(widget, stored):
     st.session_state["dashboard_visible"] = 25
     st.session_state.pop("dashboard_anchor", None)
     st.session_state.pop("dashboard_restore", None)
+    st.session_state.pop("dashboard_restore_token", None)
 
 
 def filter_state(widget, stored, default):
@@ -53,6 +55,7 @@ def clear_filters():
     st.session_state["dashboard_visible"] = 25
     st.session_state.pop("dashboard_anchor", None)
     st.session_state.pop("dashboard_restore", None)
+    st.session_state.pop("dashboard_restore_token", None)
 
 
 # Counts refer to the full class list, so choosing a filter never hides its options.
@@ -82,13 +85,17 @@ filtered = [s for s in submissions if matches_search(s, search)
             and (not selected_review_statuses or s.review_status in selected_review_statuses)
             and (not selected_priorities or assess(s).label in selected_priorities)]
 
-summary, sort, clear, refresh = st.columns([3, 1.5, 1, 1], vertical_alignment="center")
-order = sort.selectbox("Sort by", ["Student ID", "Review priority"], **filter_state("dashboard_sort", "saved_dashboard_sort", "Student ID"), label_visibility="collapsed")
+summary, clear, refresh, sort = st.columns([4, 1, 1, 2], vertical_alignment="center")
+order = sort.selectbox(
+    "Sort by", ["Student ID", "Review priority"],
+    **filter_state("dashboard_sort", "saved_dashboard_sort", "Student ID"),
+    format_func=lambda value: "Priority first" if value == "Review priority" else value,
+)
 if order == "Review priority":
     filtered = prioritize(filtered)
 else:
     filtered = sorted(filtered, key=lambda s: (s.student_id, s.instrument, s.record_id))
-summary.markdown(f"**Writing samples ({len(filtered)})**")
+summary.markdown(f'<h2 class="results-title">Writing samples ({len(filtered)})</h2>', unsafe_allow_html=True)
 if search or selected_instruments or selected_review_statuses or selected_priorities:
     clear.button("Clear filters", key="clear_filters", on_click=clear_filters, width="stretch")
 if refresh.button("Refresh", width="stretch"):
@@ -100,9 +107,17 @@ if not filtered:
     st.info("No writing samples match your search or filters.")
     st.stop()
 
-restore = st.session_state.get("dashboard_anchor") if st.session_state.pop("dashboard_restore", False) else None
+restore = None
+if st.session_state.get("dashboard_restore") and st.session_state.get("dashboard_anchor"):
+    token = st.session_state.setdefault("dashboard_restore_token", uuid.uuid4().hex)
+    restore = {**st.session_state.dashboard_anchor, "token": token}
 result = essay_table(table_rows(filtered, priority_enabled), st.session_state.get("dashboard_visible", 25), restore)
+if restore and result.restored and result.restored.get("token") == restore["token"]:
+    st.session_state.dashboard_visible = min(len(filtered), max(25, int(result.restored.get("visible", 25))))
+    st.session_state.pop("dashboard_restore", None)
+    st.session_state.pop("dashboard_restore_token", None)
 if result.open:
+    st.session_state.pop("dashboard_restore_token", None)
     # Accept only a record in this session's current filtered queue.
     record_id = result.open.get("record_id")
     if record_id in {s.record_id for s in filtered}:

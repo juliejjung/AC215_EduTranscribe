@@ -19,7 +19,7 @@ STEP_TIMEOUT = 60_000
 def app(page: Page, frontend_url) -> Page:
     page.set_default_timeout(STEP_TIMEOUT)
     page.goto(frontend_url)
-    expect(page.get_by_text("Class Dashboard").first).to_be_visible()
+    expect(page.get_by_text("Writing Workspace").first).to_be_visible()
     return page
 
 

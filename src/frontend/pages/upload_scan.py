@@ -16,7 +16,7 @@ FILE_TYPES = ["pdf", "png", "jpg", "jpeg", "webp"]
 
 client = st.session_state.client
 
-if st.button("← Back to Dashboard", key="upload_back"):
+if st.button("← Back to Writing Workspace", key="upload_back"):
     st.switch_page(DASHBOARD_PAGE)
 
 st.title("Upload Scan")

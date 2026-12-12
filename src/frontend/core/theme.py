@@ -9,10 +9,19 @@ from PIL import Image, ImageDraw
 
 STYLE = """
 <style>
+/* Keep rerunning content readable; do not affect modal backdrops or input locks. */
+[data-testid="stElementContainer"][data-stale="true"],
+[data-testid="stVerticalBlock"][data-stale="true"],
+[data-testid="stHorizontalBlock"][data-stale="true"] {opacity:1 !important;filter:none !important;transition:none !important;}
+[class*="st-key-run_ocr_"] button:disabled {opacity:1 !important;background:#171717 !important;color:white !important;}
+[class*="st-key-run_ocr_"] button:disabled p {color:white !important;}
 :root {--ink:#171717;--muted:#666;--line:#e5e5e5;}
 .stApp,header[data-testid="stHeader"] {background:#fff;color:var(--ink);}
+/* Keep the scrolling viewport physically below Streamlit's fixed toolbar. */
+header[data-testid="stHeader"] {height:3.75rem;}
+[data-testid="stMain"] {margin-top:3.75rem;height:calc(100dvh - 3.75rem);max-height:calc(100dvh - 3.75rem);min-height:0;overflow-y:auto;scroll-padding-top:1rem;}
 [data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],[data-testid="stSidebarCollapseButton"] {display:none !important;}
-[data-testid="stMainBlockContainer"] {max-width:1500px;padding:2rem 2.5rem 4rem;}
+[data-testid="stMainBlockContainer"] {max-width:1500px;padding:1.25rem 2.5rem 4rem;}
 h1,h2,h3,p,label {color:var(--ink);}
 h1 {font-size:2.15rem !important;font-weight:700 !important;letter-spacing:-.03em;}
 h2,h3 {letter-spacing:-.02em;}
@@ -28,7 +37,8 @@ h2,h3 {letter-spacing:-.02em;}
 textarea {font-size:1rem !important;line-height:1.65 !important;color:#171717 !important;}
 [data-testid="stExpander"] {background:#fff;border-radius:6px;border-color:var(--line);}
 [data-testid="stTabs"] button {font-weight:600;}
-.workspace-badge {display:inline-block;border:1px solid #ddd;border-radius:4px;padding:.2rem .5rem;margin-right:.4rem;font-size:.8rem;background:#fafafa;color:#333;}
+.results-title {font-size:1.4rem !important;line-height:1.25;margin:0 !important;padding:0 !important;}
+.workspace-badge {display:inline-block;border:1px solid #ddd;border-radius:4px;padding:.2rem .5rem;margin-right:.4rem;font-size:.9rem;background:#fafafa;color:#333;}
 .compare-box {background:#fff;border:1px solid #ddd;border-radius:6px;padding:1rem;line-height:1.8;font-size:1rem;white-space:pre-wrap;overflow-wrap:anywhere;min-height:160px;}
 .compare-delete {background:#eee;color:#444;text-decoration:line-through;}
 .change-snippet {border:1px solid #ddd;border-radius:6px;padding:.8rem 1rem;margin:.6rem 0;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;}

@@ -23,13 +23,19 @@ def test_clear_filters_resets_visible_and_saved_state(monkeypatch):
     assert len(dashboard_table(at)) == 9
 
 
-def test_return_passes_anchor_once(monkeypatch):
+def test_return_keeps_anchor_until_browser_acknowledges(monkeypatch):
     at = run_app(monkeypatch)
     anchor = {'record_id': '900002_WIAT', 'visible': 25, 'offset': 430, 'scroll': 720}
     at.session_state['essay_table'] = {'open': anchor}
     at.run()
     at.button(key='back').click().run()
-    assert json.loads(at.get('bidi_component')[0].proto.json)['restore'] == anchor
+    restore = json.loads(at.get('bidi_component')[0].proto.json)['restore']
+    assert {k:v for k,v in restore.items() if k!='token'} == anchor
+    at.run()
+    assert json.loads(at.get('bidi_component')[0].proto.json)['restore']['token'] == restore['token']
+    at.session_state['essay_table'] = {'restored': {'token': restore['token'], 'visible':25}}
+    at.run()
+    assert 'dashboard_restore' not in at.session_state
     at.run()
     assert json.loads(at.get('bidi_component')[0].proto.json)['restore'] is None
 

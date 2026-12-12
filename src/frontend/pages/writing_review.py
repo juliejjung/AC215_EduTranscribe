@@ -436,11 +436,11 @@ client = st.session_state.client
 record_id = st.session_state.get("selected_record_id")
 
 if record_id is None:
-    if st.button("← Back to Dashboard", key="back"):
+    if st.button("← Back to Writing Workspace", key="back"):
         st.switch_page(DASHBOARD_PAGE)
 
     st.title("Writing Review")
-    st.info("Select a writing sample on the Class Dashboard to review it.")
+    st.info("Select a writing sample on the Writing Workspace to review it.")
     st.stop()
 
 
@@ -460,7 +460,7 @@ except APIClientError as exc:
     if st.button("Try again", key="retry_sample"):
         st.rerun()
 
-    if st.button("← Back to Dashboard", key="load_error_back"):
+    if st.button("← Back to Writing Workspace", key="load_error_back"):
         st.switch_page(DASHBOARD_PAGE)
 
     st.stop()
@@ -660,7 +660,7 @@ back_col, prev_col, position_col, next_col = st.columns(
     vertical_alignment="center",
 )
 
-if back_col.button("← Back to Dashboard", key="back"):
+if back_col.button("← Back to Writing Workspace", key="back"):
     request_navigation(None)
 
 if prev_col.button(

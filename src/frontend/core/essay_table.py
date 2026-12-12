@@ -29,5 +29,5 @@ def table_rows(submissions, priority_enabled=True):
 def essay_table(rows, initial_visible=25, restore=None):
     return _table(
         key="essay_table", data=dict(rows=rows, paper=paper_placeholder(), initial_visible=initial_visible, restore=restore),
-        on_open_change=lambda: None,
+        on_open_change=lambda: None, on_restored_change=lambda: None,
     )

@@ -18,7 +18,7 @@ SECOND_RECORD = "900001_TEWL"
 LAST_RECORD = "900005_WIAT"
 
 
-# Start the app (Class Dashboard) with mock mode
+# Start the app (Writing Workspace) with mock mode
 def run_app(monkeypatch) -> AppTest:
     monkeypatch.delenv("API_BASE_URL", raising=False)
     at = AppTest.from_file(APP_PATH, default_timeout=30)
@@ -43,15 +43,15 @@ def dashboard_table(at: AppTest):
     return pd.DataFrame([{"Student ID": row["student"], "Transcription preview": row["preview"]} for row in rows])
 
 
-# ---------- Class Dashboard ----------
+# ---------- Writing Workspace ----------
 
 
-# Test that the app opens on the Class Dashboard
+# Test that the app opens on the Writing Workspace
 def test_app_opens_on_dashboard(monkeypatch):
     at = run_app(monkeypatch)
 
     assert not at.exception
-    assert at.title[0].value == "Class Dashboard"
+    assert at.title[0].value == "Writing Workspace"
     assert len(dashboard_table(at)) == 9
 
 
@@ -241,7 +241,7 @@ def test_back_to_dashboard(monkeypatch):
     at.button(key="back").click().run()
 
     assert not at.exception
-    assert at.title[0].value == "Class Dashboard"
+    assert at.title[0].value == "Writing Workspace"
 
 
 # Test that samples without AI output still allow Previous / Next
@@ -378,4 +378,4 @@ def test_component_cannot_open_record_outside_filtered_list(monkeypatch):
     at.text_input(key="search").set_value("900001").run()
     at.session_state["essay_table"] = {"open": {"record_id": "900002_WIAT", "visible": 25}}
     at.run()
-    assert at.title[0].value == "Class Dashboard"
+    assert at.title[0].value == "Writing Workspace"
