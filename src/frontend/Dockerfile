@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir uv==0.12.10
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-cache
 
+COPY .streamlit ./.streamlit
 COPY app.py ./
 COPY core ./core
 COPY pages ./pages
@@ -20,7 +21,7 @@ COPY mock_data ./mock_data
 
 # run as a non-root user
 RUN useradd --create-home appuser
-RUN chmod -R a+rX /app/app.py /app/core /app/pages /app/mock_data
+RUN chmod -R a+rX /app/.streamlit /app/app.py /app/core /app/pages /app/mock_data
 USER appuser
 
 # mock data is used unless API_BASE_URL is set (e.g. -e API_BASE_URL=http://api:8000)

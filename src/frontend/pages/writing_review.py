@@ -3,9 +3,9 @@ import html
 from io import BytesIO
 
 import streamlit as st
-import json
 from PIL import Image, ImageDraw
-from streamlit_image_coordinates import streamlit_image_coordinates
+from core.image_viewer import image_viewer
+from core.review_save_state import review_save_state
 from core.api_client import APIClientError, HttpClient, get_client
 from core.display import (
     AI_STATUS_LABELS,
@@ -14,7 +14,10 @@ from core.display import (
 )
 from core.navigation import DASHBOARD_PAGE
 from core.schemas import AIStatus, ReviewStatus, Submission, TeacherReview
-from core.text_comparison import compare_texts
+from core.text_comparison import change_hunks
+from core.theme import badges, note_crop
+from core.review_priority import assess, LABELS
+from core.ocr_workflow import collect_ocr, job_key, show_ocr_progress, start_ocr
 
 
 # Editable review fields
@@ -28,72 +31,37 @@ if "client" not in st.session_state:
 # Text comparison
 # ------------------------------------------------------------
 
-def render_comparison(original: str, revised: str, title: str) -> None:
-    """Render a compact side-by-side word-level comparison."""
-    result = compare_texts(original or "", revised or "")
-    counts = result["counts"]
+def render_changes(original: str, revised: str) -> None:
+    hunks = change_hunks(original, revised)
+    if not hunks:
+        st.caption("No text changes.")
+        return
+    for hunk in hunks:
+        parts = ["… " if hunk["leading"] else ""]
+        for segment in hunk["segments"]:
+            old, new = html.escape(segment["original"]), html.escape(segment["revised"])
+            if segment["type"] == "equal":
+                parts.append(old)
+            else:
+                if old:
+                    parts.append(f'<del class="compare-delete">{old}</del>')
+                if new:
+                    parts.append(f'<ins class="compare-add">{new}</ins>')
+        parts.append(" …" if hunk["trailing"] else "")
+        st.markdown('<div class="change-snippet">' + ''.join(parts) + '</div>', unsafe_allow_html=True)
 
-    st.markdown(f"**{title}**")
 
-    old_html = []
-    new_html = []
-
-    for segment in result["segments"]:
-        tag = segment["type"]
-        old = html.escape(segment["original"])
-        new = html.escape(segment["revised"])
-
-        if tag == "equal":
-            old_html.append(old)
-            new_html.append(new)
-
-        elif tag in ("replace", "delete"):
-            if old:
-                old_html.append(
-                    f'<span style="background:#fee2e2;color:#991b1b;">{old}</span>'
-                )
-            if new:
-                new_html.append(
-                    f'<span style="background:#dcfce7;color:#166534;">{new}</span>'
-                )
-
-        elif tag == "insert":
-            new_html.append(
-                f'<span style="background:#dcfce7;color:#166534;">{new}</span>'
-            )
-
-    box_style = (
-        "padding:6px;"
-        "border:1px solid #ddd;"
-        "border-radius:6px;"
-        "min-height:52px;"
-        "white-space:pre-wrap;"
-        "font-size:13px;"
-        "line-height:1.35;"
-        "overflow-wrap:anywhere;"
-    )
-
-    old_col, new_col = st.columns(2)
-
-    with old_col:
-        st.caption("AI Original")
-        st.markdown(
-            f'<div style="{box_style}">{"".join(old_html)}</div>',
-            unsafe_allow_html=True,
-        )
-
-    with new_col:
-        st.caption("Teacher Revised")
-        st.markdown(
-            f'<div style="{box_style}">{"".join(new_html)}</div>',
-            unsafe_allow_html=True,
-        )
-
-    st.caption(
-        f"Corrected: {counts['corrected']}  ·  "
-        f"Added: {counts['added']}  ·  "
-        f"Deleted: {counts['deleted']}"
-    )
+@st.dialog("View changes", width="large")
+def view_changes(original_transcription, revised_transcription, original_readable, revised_readable):
+    st.caption("Crossed out: AI original · Underlined: your changes")
+    changed_tab = "Transcription" if original_transcription != revised_transcription else "Readable version"
+    transcription, readable = st.tabs(["Transcription", "Readable version"], default=changed_tab)
+    with transcription:
+        render_changes(original_transcription, revised_transcription)
+    with readable:
+        render_changes(original_readable, revised_readable)
+    if st.button("Close", key="close_changes"):
+        st.rerun()
 
 
 # ------------------------------------------------------------
@@ -114,6 +82,15 @@ def load_image_annotations(record_id: str, page: int) -> list[dict]:
     return annotations
 
 
+def show_note_location(record_id: str, page: int, x: int, y: int) -> None:
+    """Show the referenced handwriting, rather than asking teachers to read pixels."""
+    try:
+        image = Image.open(BytesIO(client.get_page_image(record_id, page))).convert("RGB")
+        st.image(note_crop(image, x, y), caption=f"Page {page} · Your note points here", width="stretch")
+    except (APIClientError, OSError):
+        st.caption(f"Page {page} · Preview unavailable; your note can still be saved.")
+
+
 # ------------------------------------------------------------
 # Add handwriting note dialog
 # ------------------------------------------------------------
@@ -127,7 +104,7 @@ def add_handwriting_note_dialog(
 ) -> None:
     """Save a new note at a clicked image coordinate."""
 
-    st.caption(f"Page {page} · Image location ({x}, {y})")
+    show_note_location(record_id, page, x, y)
 
     note_key = f"dialog_new_note_{record_id}_{page}"
 
@@ -172,7 +149,7 @@ def add_handwriting_note_dialog(
             None,
         )
 
-        st.success("Note saved.")
+        st.session_state["annotation_message"] = "Note saved."
         st.rerun()
 
     if cancel_col.button(
@@ -226,10 +203,7 @@ def edit_handwriting_note_dialog(
 
         return
 
-    st.caption(
-        f"Page {page} · "
-        f"Image location ({annotation['x']}, {annotation['y']})"
-    )
+    show_note_location(record_id, page, annotation["x"], annotation["y"])
 
     note_key = f"dialog_edit_note_{record_id}_{page}_{annotation_id}"
 
@@ -271,7 +245,7 @@ def edit_handwriting_note_dialog(
             None,
         )
 
-        st.success("Note updated.")
+        st.session_state["annotation_message"] = "Note updated."
         st.rerun()
 
     if delete_col.button(
@@ -300,7 +274,7 @@ def edit_handwriting_note_dialog(
             None,
         )
 
-        st.success("Note deleted.")
+        st.session_state["annotation_message"] = "Note deleted."
         st.rerun()
 
     if close_col.button(
@@ -337,13 +311,6 @@ def render_clickable_page(page: int) -> None:
             record_id, page, "selected_image_annotation"
         )
 
-        version_key = annotation_session_key(
-            record_id, page, "image_click_widget_version"
-        )
-
-        if version_key not in st.session_state:
-            st.session_state[version_key] = 0
-
         # Always retrieve persisted annotations.
         annotations = load_image_annotations(record_id, page)
 
@@ -367,7 +334,7 @@ def render_clickable_page(page: int) -> None:
                     x + radius,
                     y + radius,
                 ),
-                fill="#E53935",
+                fill="#a65e42",
                 outline="white",
                 width=max(2, radius // 5),
             )
@@ -378,52 +345,14 @@ def render_clickable_page(page: int) -> None:
                 fill="white",
                 anchor="mm",
                 stroke_width=1,
-                stroke_fill="#8B0000",
+                stroke_fill="#6e3c2c",
             )
 
-        st.caption(
-            f"Page {page} · Click the page to add a pin, "
-            "or click a numbered pin to open its note."
-        )
+        result = image_viewer(display_image, key=f"handwriting_viewer_{record_id}_{page}")
 
-        result = streamlit_image_coordinates(
-            display_image,
-            width=min(450, display_image.width),
-            key=(
-                f"annotation_image_{record_id}_{page}_"
-                f"{st.session_state[version_key]}"
-            ),
-        )
-
-        if (
-            result is not None
-            and result.get("x") is not None
-            and result.get("y") is not None
-        ):
-            shown_width = result.get("width") or display_image.width
-            shown_height = result.get("height") or display_image.height
-
-            click_x = int(round(
-                float(result["x"])
-                * original_image.width
-                / shown_width
-            ))
-
-            click_y = int(round(
-                float(result["y"])
-                * original_image.height
-                / shown_height
-            ))
-
-            click_x = max(
-                0,
-                min(click_x, original_image.width - 1),
-            )
-
-            click_y = max(
-                0,
-                min(click_y, original_image.height - 1),
-            )
+        if result is not None:
+            click_x = int(result["x"])
+            click_y = int(result["y"])
 
             # Determine whether the click is near an existing pin.
             hit_annotation = None
@@ -452,9 +381,6 @@ def render_clickable_page(page: int) -> None:
 
                 st.session_state.pop(selected_key, None)
 
-            # Remount the image widget so the same location
-            # can be clicked again.
-            st.session_state[version_key] += 1
             st.rerun()
 
         # Add note dialog.
@@ -513,7 +439,7 @@ if record_id is None:
     if st.button("← Back to Dashboard", key="back"):
         st.switch_page(DASHBOARD_PAGE)
 
-    st.title("📝 Writing Review")
+    st.title("Writing Review")
     st.info("Select a writing sample on the Class Dashboard to review it.")
     st.stop()
 
@@ -522,11 +448,17 @@ if record_id is None:
 # Load submission
 # ------------------------------------------------------------
 
+if st.session_state.get(job_key(record_id)):
+    collect_ocr(client, record_id)
+
 try:
-    submission = client.get_submission(record_id)
+    with st.spinner("Opening the writing workspace..."):
+        submission = client.get_submission(record_id)
 
 except APIClientError as exc:
     st.error(f"Unable to load writing sample. {exc}")
+    if st.button("Try again", key="retry_sample"):
+        st.rerun()
 
     if st.button("← Back to Dashboard", key="load_error_back"):
         st.switch_page(DASHBOARD_PAGE)
@@ -593,14 +525,25 @@ def saved_values(s: Submission) -> dict:
 
 
 saved = saved_values(submission)
+previous_status = st.session_state.get(f"draft_source_{record_id}")
+st.session_state[f"draft_source_{record_id}"] = submission.ai_status
+draft_key = f"review_draft_{record_id}"
+draft = st.session_state.get(draft_key, saved)
+if submission.ai_status == AIStatus.COMPLETED and previous_status is not None and previous_status != AIStatus.COMPLETED:
+    draft = dict(draft)
+    for field in ("transcription", "interpretation"):
+        if not st.session_state.get(field_key(field), draft[field]) and getattr(submission, f"teacher_{field}") is None:
+            draft[field] = saved[field]
+            st.session_state.pop(field_key(field), None)
 
 current = {
     field: st.session_state.get(
         field_key(field),
-        saved[field],
+        draft[field],
     )
     for field in FIELDS
 }
+st.session_state[draft_key] = dict(current)
 
 has_unsaved_changes = (
     submission.ai_status == AIStatus.COMPLETED
@@ -623,6 +566,7 @@ def save_review() -> bool:
         st.error(f"Review was not saved. {exc}")
         return False
 
+    st.session_state[draft_key] = saved_values(updated)
     st.session_state.review_saved_message = (
         f"Review saved for Student {updated.student_id} · "
         f"{INSTRUMENT_LABELS[updated.instrument]}. "
@@ -637,10 +581,12 @@ def save_review() -> bool:
 # ------------------------------------------------------------
 
 def go_to(target: str | None) -> None:
+    st.session_state.pop(draft_key, None)
     for field in FIELDS:
         st.session_state.pop(field_key(field), None)
 
     if target is None:
+        st.session_state.dashboard_restore = True
         st.switch_page(DASHBOARD_PAGE)
 
     st.session_state.selected_record_id = target
@@ -747,14 +693,24 @@ if leave_request and leave_request["record_id"] == record_id:
 # ------------------------------------------------------------
 
 st.title(
-    f"📝 Student {submission.student_id} · "
+    f"Student {submission.student_id} · "
     f"{INSTRUMENT_LABELS[submission.instrument]}"
 )
 
-st.caption(
-    f"AI status: {AI_STATUS_LABELS[submission.ai_status]} · "
-    f"Review status: {REVIEW_STATUS_LABELS[submission.review_status]}"
-)
+priority = assess(submission)
+badges(AI_STATUS_LABELS[submission.ai_status], REVIEW_STATUS_LABELS[submission.review_status],
+       *([f"Priority: {LABELS[priority.label]}"] if submission.ai_status == AIStatus.COMPLETED else []))
+if submission.ai_status == AIStatus.COMPLETED:
+    review_save_state(record_id, has_unsaved_changes, bool(submission.reviewed_at))
+if isinstance(client, HttpClient) and st.button(
+    "Refresh sample", key="refresh_sample", disabled=has_unsaved_changes,
+    help="Reload the latest saved version. Save or discard your edits first.",
+):
+    client.invalidate_submissions()
+    st.rerun()
+annotation_message = st.session_state.pop("annotation_message", None)
+if annotation_message:
+    st.success(annotation_message)
 
 saved_message = st.session_state.pop("review_saved_message", None)
 
@@ -766,7 +722,7 @@ if saved_message:
 # Main two-column layout
 # ------------------------------------------------------------
 
-image_col, review_col = st.columns(2)
+image_col, review_col = st.columns([1, 1.15], gap="large")
 
 
 # ------------------------------------------------------------
@@ -778,18 +734,13 @@ with image_col:
 
     if submission.num_pages == 1:
         render_clickable_page(1)
-
     else:
-        tabs = st.tabs(
-            [
-                f"Page {page}"
-                for page in range(1, submission.num_pages + 1)
-            ]
+        selected_page = st.selectbox(
+            "Handwriting page", options=range(1, submission.num_pages + 1),
+            format_func=lambda n: f"Page {n} of {submission.num_pages}",
+            key=f"handwriting_page_{record_id}",
         )
-
-        for page, tab in enumerate(tabs, start=1):
-            with tab:
-                render_clickable_page(page)
+        render_clickable_page(selected_page)
 
 
 # ------------------------------------------------------------
@@ -797,212 +748,67 @@ with image_col:
 # ------------------------------------------------------------
 
 with review_col:
-    st.subheader("AI Output")
+    st.subheader("Review" if submission.ai_status == AIStatus.COMPLETED else "Transcription")
 
-    # Preserve the existing frontend review-priority display.
-    if os.getenv("ENABLE_PRIORITY_REVIEW", "false").lower() == "true":
-        from core import review_priority as frontend_priority
-
-        assessment = frontend_priority.assess(submission)
-
-        st.caption(
-            f"Review priority: {assessment.label}"
-        )
-
-    # Show the Milestone 4 V5 review-priority assessment.
-    if isinstance(client, HttpClient):
-        st.markdown("#### AI Review Priority")
-
-        try:
-            ocr_runs = client.get_ocr_runs(record_id)
-
-            # The backend returns OCR history newest first.
-            # Do not reuse an older score for a newer run.
-            latest_run = ocr_runs[0] if ocr_runs else None
-
-            if latest_run is None:
-                st.caption("Priority not assessed: no OCR runs found.")
-
-            elif latest_run.get("status") != "completed":
-                st.caption(
-                    "Priority not assessed: latest OCR run "
-                    "is not completed."
-                )
-
-            else:
-                raw = latest_run.get("priority_assessment_json")
-
-                if isinstance(raw, str):
-                    try:
-                        assessment = json.loads(raw)
-                    except json.JSONDecodeError:
-                        assessment = None
-                elif isinstance(raw, dict):
-                    assessment = raw
-                else:
-                    assessment = None
-
-                if not isinstance(assessment, dict):
-                    st.caption(
-                        "Priority not assessed: no V5 classifier "
-                        "result is available for this run."
-                    )
-
-                elif assessment.get("status") == "scored":
-                    score = assessment.get("score")
-                    threshold = assessment.get("threshold", 0.5)
-
-                    if score is None:
-                        st.caption("Priority score unavailable.")
-                    else:
-                        score = float(score)
-                        threshold = float(threshold)
-
-                        if score >= threshold:
-                            st.warning("Priority review recommended")
-                        else:
-                            st.info("Not prioritized by classifier")
-
-                        st.metric(
-                            "Review-priority score",
-                            f"{score:.3f}",
-                        )
-
-                        st.caption(
-                            f"Model: {assessment.get('model_id', 'Unknown')}"
-                        )
-
-                        st.caption(
-                            "Advisory recommendation only. "
-                            "All writing samples remain eligible "
-                            "for teacher review."
-                        )
-
-                else:
-                    reason = assessment.get(
-                        "reason", "No reason provided"
-                    )
-                    st.caption(f"Priority not assessed: {reason}")
-
-        except APIClientError:
-            st.caption("Review priority is currently unavailable.")
-
-    # Allow OCR only when explicitly enabled.
+    # A workspace can explicitly disable the transcription action.
     ocr_enabled = (
-        isinstance(client, HttpClient)
-        and os.getenv("ENABLE_OCR_ACTION", "false").lower() == "true"
+        hasattr(client, "transcribe_document")
+        and os.getenv("ENABLE_OCR_ACTION", "true").lower() == "true"
     )
 
     if ocr_enabled and submission.ai_status != AIStatus.COMPLETED:
-        if st.button(
-            "Run OCR again"
-            if submission.ai_status == AIStatus.COMPLETED
-            else "Run OCR",
-            type="primary",
-            key=f"run_ocr_{record_id}",
-        ):
-            try:
-                with st.spinner("Transcribing handwriting..."):
-                    receipt = client.transcribe_document(record_id)
-
-                st.session_state[f"ocr_receipt_{record_id}"] = receipt
-
-                for field in FIELDS:
-                    st.session_state.pop(field_key(field), None)
-
+        if not isinstance(client, HttpClient):
+            st.caption("Preview uses synthetic text; no model call is made.")
+        running = bool(st.session_state.get(job_key(record_id)))
+        processing = submission.ai_status == AIStatus.PROCESSING
+        error = st.session_state.get(f"ocr_error_{record_id}")
+        retry_allowed = st.session_state.get(f"ocr_retry_allowed_{record_id}", False)
+        if error:
+            st.error(f"Transcription did not finish. {error} Your edits have been kept.")
+        st.button(
+            "Transcribing…" if running or (processing and not retry_allowed) else "Try again" if error or retry_allowed or submission.ai_status == AIStatus.FAILED else "Transcribe writing",
+            type="primary", key=f"run_ocr_{record_id}", disabled=running or (processing and not retry_allowed) or has_unsaved_changes,
+            on_click=start_ocr, args=(client, record_id),
+        )
+        if error or (processing and not running) or st.session_state.get(f"ocr_watching_{record_id}"):
+            if st.button("Check progress", key=f"check_ocr_{record_id}", disabled=running):
+                client.invalidate_submissions()
                 st.rerun()
-
-            except APIClientError as exc:
-                st.error(f"OCR transcription failed. {exc}")
-
-        if has_unsaved_changes:
-            st.caption("Save your edits before running OCR again.")
-
-    receipt = st.session_state.get(f"ocr_receipt_{record_id}")
-
-    if receipt:
-        memory = receipt.get("memory", {})
-
-        if memory.get("enabled"):
-            count = memory.get("retrieved_review_count", 0)
-            st.caption(
-                f"This OCR request used {count} saved teacher feedback example(s)."
-            )
+        if running or processing or st.session_state.get(f"ocr_watching_{record_id}"):
+            show_ocr_progress(client, record_id, processing)
         else:
-            st.caption("Teacher feedback memory was off for this OCR request.")
-
-        with st.expander("Last OCR request details"):
-            result = receipt.get("ocr_result", {})
-            st.write(
-                "Prompt version:",
-                result.get("prompt_version") or "Not reported",
-            )
-            st.write(
-                "Model:",
-                result.get("model") or "Not reported",
-            )
-            st.write("Run:", receipt.get("run_id"))
+            st.caption("Turn this scan into text you can review and edit. This may take a few minutes.")
 
     if submission.ai_status != AIStatus.COMPLETED:
-        st.info(
-            "AI output is not available yet for this writing sample "
-            f"({AI_STATUS_LABELS[submission.ai_status]})."
-        )
+        if not ocr_enabled:
+            st.caption("Transcription is not enabled in this workspace.")
         st.stop()
 
-    review_mode = st.segmented_control(
-        "Review mode",
-        options=["Edit", "Compare"],
-        default="Edit",
-        key=f"review_mode_{record_id}",
-        label_visibility="collapsed",
-        width="stretch",
+    st.text_area(
+        "Transcription (what the student wrote)",
+        value=current["transcription"], height=150, key=field_key("transcription"),
+        help="Correct recognition errors while keeping the student's original spelling and wording.",
     )
-
-    if review_mode == "Compare":
-        render_comparison(
-            submission.ai_transcription or "",
-            current["transcription"],
-            "Verbatim Transcription",
-        )
-
-        st.divider()
-
-        render_comparison(
-            submission.ai_interpretation or "",
-            current["interpretation"],
-            "Adult-readable Interpretation",
-        )
-
-    else:
-        st.text_area(
-            "Transcription (what the student wrote)",
-            value=saved["transcription"],
-            height=150,
-            key=field_key("transcription"),
-        )
-
-        st.text_area(
-            "Interpretation (adult-readable meaning)",
-            value=saved["interpretation"],
-            height=150,
-            key=field_key("interpretation"),
-        )
+    st.text_area(
+        "Interpretation (adult-readable meaning)",
+        value=current["interpretation"], height=150, key=field_key("interpretation"),
+    )
+    if current["transcription"] != (submission.ai_transcription or "") or current["interpretation"] != (submission.ai_interpretation or ""):
+        if st.button("View changes", key="view_changes"):
+            view_changes(submission.ai_transcription or "", current["transcription"],
+                         submission.ai_interpretation or "", current["interpretation"])
 
     st.text_area(
         "Teacher notes (optional)",
-        value=saved["notes"],
+        value=current["notes"],
         key=field_key("notes"),
     )
 
     st.checkbox(
         "Flag for follow-up",
-        value=saved["flagged"],
+        value=current["flagged"],
         key=field_key("flagged"),
     )
-
-    if has_unsaved_changes:
-        st.caption("✏️ You have unsaved changes.")
 
     save_col, save_next_col = st.columns(2)
 
@@ -1026,14 +832,6 @@ with review_col:
 
     if next_id is None:
         st.caption("This is the last writing sample in the list.")
-
-    with st.expander("Original AI Output (Before Teacher Edits)"):
-        st.markdown("**Transcription**")
-        st.text(submission.ai_transcription)
-
-        st.markdown("**Interpretation**")
-        st.text(submission.ai_interpretation)
-
 
 # ------------------------------------------------------------
 # Document chat

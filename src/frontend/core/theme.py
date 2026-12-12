@@ -1,0 +1,77 @@
+"""A quiet classroom palette and small, reusable UI elements."""
+import base64
+import html
+import io
+
+import streamlit as st
+from PIL import Image, ImageDraw
+
+
+STYLE = """
+<style>
+:root {--ink:#171717;--muted:#666;--line:#e5e5e5;}
+.stApp,header[data-testid="stHeader"] {background:#fff;color:var(--ink);}
+[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],[data-testid="stSidebarCollapseButton"] {display:none !important;}
+[data-testid="stMainBlockContainer"] {max-width:1500px;padding:2rem 2.5rem 4rem;}
+h1,h2,h3,p,label {color:var(--ink);}
+h1 {font-size:2.15rem !important;font-weight:700 !important;letter-spacing:-.03em;}
+h2,h3 {letter-spacing:-.02em;}
+[data-testid="stCaptionContainer"] {color:var(--muted);}
+[data-testid="stButton"] button {border-radius:6px;min-height:2.6rem;font-weight:600;border-color:#d4d4d4;}
+[data-testid="stButton"] button[kind="primary"] {background:#171717;border-color:#171717;color:#fff;}
+[data-testid="stBaseButton-primary"] p {color:#fff !important;}
+[data-testid="stButton"] button[kind="primary"]:hover {background:#333;border-color:#333;}
+[data-testid="stButton"] button:disabled {opacity:.55;cursor:not-allowed;}
+[data-testid="stButton"] button:focus-visible {outline:2px solid #171717;outline-offset:3px;}
+.st-key-add_scan button {min-height:3rem;font-size:1.05rem;}
+[data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="select"] > div {background:#fff !important;border-radius:6px !important;border-color:#d4d4d4 !important;}
+textarea {font-size:1rem !important;line-height:1.65 !important;color:#171717 !important;}
+[data-testid="stExpander"] {background:#fff;border-radius:6px;border-color:var(--line);}
+[data-testid="stTabs"] button {font-weight:600;}
+.workspace-badge {display:inline-block;border:1px solid #ddd;border-radius:4px;padding:.2rem .5rem;margin-right:.4rem;font-size:.8rem;background:#fafafa;color:#333;}
+.compare-box {background:#fff;border:1px solid #ddd;border-radius:6px;padding:1rem;line-height:1.8;font-size:1rem;white-space:pre-wrap;overflow-wrap:anywhere;min-height:160px;}
+.compare-delete {background:#eee;color:#444;text-decoration:line-through;}
+.change-snippet {border:1px solid #ddd;border-radius:6px;padding:.8rem 1rem;margin:.6rem 0;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;}
+.change-snippet del,.change-snippet ins {margin-right:.2em;}
+.compare-add {background:#e5e5e5;color:#111;font-weight:650;text-decoration:underline;}
+@media(max-width:900px) {[data-testid="stMainBlockContainer"] {padding:1rem 1rem 3rem;}h1 {font-size:1.8rem !important;}}
+</style>
+"""
+
+
+def apply_theme():
+    st.markdown(STYLE, unsafe_allow_html=True)
+
+
+def badges(*labels):
+    tones = {"Transcribed": "neutral", "Not transcribed": "neutral", "Transcribing": "neutral",
+             "Not reviewed": "attention", "Ready for review": "attention", "Follow-up": "attention",
+             "High priority": "attention", "Review this one first": "attention", "Needs retry": "retry"}
+    st.markdown(''.join(f'<span class="workspace-badge workspace-badge--{tones.get(label, "default")}">{html.escape(label)}</span>'
+                        for label in labels), unsafe_allow_html=True)
+
+
+def paper_placeholder():
+    """Tiny local image: zero extra requests and no empty 'None' table cells."""
+    image = Image.new("RGB", (72, 88), "#f3eee2")
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((17, 8, 57, 79), radius=5, fill="#fffefa", outline="#b8c9bb", width=2)
+    for y in (29, 41, 53, 65):
+        draw.line((25, y, 49, y), fill="#bdc8bd", width=2)
+    draw.rounded_rectangle((25, 16, 44, 20), radius=2, fill="#d5ad7b")
+    out = io.BytesIO(); image.save(out, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+
+
+def note_crop(image, x, y):
+    """A bounded view around a pin, with a crosshair at the actual location."""
+    x = max(0, min(int(x), image.width - 1))
+    y = max(0, min(int(y), image.height - 1))
+    half_w, half_h = min(240, image.width // 2), min(100, image.height // 2)
+    left, top = max(0, x - half_w), max(0, y - half_h)
+    right, bottom = min(image.width, x + half_w + 1), min(image.height, y + half_h + 1)
+    crop = image.crop((left, top, right, bottom)).convert("RGB")
+    draw = ImageDraw.Draw(crop)
+    cx, cy = x - left, y - top
+    draw.ellipse((cx-7, cy-7, cx+7, cy+7), outline="#a34e38", width=3)
+    return crop
