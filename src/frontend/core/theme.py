@@ -49,7 +49,7 @@ textarea {font-size:1rem !important;line-height:1.65 !important;color:#171717 !i
 [data-testid="stExpander"] {background:#fff;border-radius:6px;border-color:var(--line);}
 [data-testid="stTabs"] button {font-weight:600;}
 .st-key-review_pagination [data-testid="stCaptionContainer"] {text-align:center;}
-.st-key-workspace_title h1 {font-size:clamp(2.5rem,4vw,3.75rem) !important;line-height:1.15 !important;}
+.st-key-workspace_title h1 {font-size:clamp(2rem,3vw,2.6rem) !important;line-height:1.15 !important;}
 .results-title {font-size:1.85rem !important;line-height:1.25;margin:0 !important;padding:0 !important;}
 .page-marker {display:inline-block;background:#f5f5f5;border:1px solid #ddd;border-radius:5px;padding:.5rem .75rem;font-size:.95rem;font-weight:600;}
 .workspace-badge {display:inline-block;border:1px solid #ddd;border-radius:999px;padding:.2rem .65rem;margin-right:.4rem;font-size:.9rem;font-weight:600;background:#fafafa;color:#333;}
@@ -59,12 +59,13 @@ textarea {font-size:1rem !important;line-height:1.65 !important;color:#171717 !i
 .workspace-badge--done {background:#E2F8F3;border-color:#8FDCCB;color:#08594B;}
 .workspace-badge--pending {background:#fff;border-color:#9AA7C0;color:var(--navy);}
 .compare-box {background:#fff;border:1px solid #ddd;border-radius:6px;padding:1rem;line-height:1.8;font-size:1rem;white-space:pre-wrap;overflow-wrap:anywhere;min-height:160px;}
-.compare-delete {background:#eee;color:#444;text-decoration:line-through;}
+/* Compare mode: red strikethrough = removed, teal underline = added (shape and colour both carry meaning) */
+.compare-delete {background:#FDECEC;color:#8F1D1D;text-decoration:line-through;text-decoration-color:#B42318;border-radius:3px;padding:0 .12em;}
 .change-snippet {border:1px solid #ddd;border-radius:6px;padding:.8rem 1rem;margin:.6rem 0;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;}
 .change-snippet del,.change-snippet ins {margin-right:.2em;}
-.compare-add {background:#e5e5e5;color:#111;font-weight:650;text-decoration:underline;}
+.compare-add {background:#E2F8F3;color:#08594B;font-weight:650;text-decoration:underline;text-decoration-color:#0CD3B2;text-decoration-thickness:2px;border-radius:3px;padding:0 .12em;}
 @media(max-width:900px) {[data-testid="stMainBlockContainer"] {padding:1rem 1rem 3rem;}h1 {font-size:1.8rem !important;}}
-@media(max-width:600px) {.st-key-workspace_title h1 {font-size:2rem !important;}.results-title {font-size:1.5rem !important;}}
+@media(max-width:600px) {.st-key-workspace_title h1 {font-size:1.75rem !important;}.results-title {font-size:1.5rem !important;}}
 </style>
 """
 

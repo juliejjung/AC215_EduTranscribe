@@ -232,8 +232,8 @@ def test_passing_scan_shows_every_check(monkeypatch):
     check_button(at).click().run()
 
     text = checklist_text(at)
-    assert "**No damaged pages** · Ready" in text
-    assert "**Student ID matches** · Ready — read 101018 on page 1" in text
+    assert '<span class="workspace-badge workspace-badge--done">Ready</span> **No damaged pages**' in text
+    assert '<span class="workspace-badge workspace-badge--done">Ready</span> **Student ID matches** — read 101018 on page 1' in text
 
 
 def test_failed_scan_checklist_marks_the_failure(monkeypatch):
@@ -241,12 +241,13 @@ def test_failed_scan_checklist_marks_the_failure(monkeypatch):
     check_button(at).click().run()
 
     text = checklist_text(at)
-    assert "**No damaged pages** · Ready" in text
-    assert "**Student ID matches** · Needs attention — label reads 101030, expected 101018" in text
+    assert '<span class="workspace-badge workspace-badge--done">Ready</span> **No damaged pages**' in text
+    assert '<span class="workspace-badge workspace-badge--retry">Needs attention</span> **Student ID matches** — label reads 101030, expected 101018' in text
 
 
 def test_mock_mode_checklist_says_nothing_was_checked(monkeypatch):
     at = fill(upload(open_upload(monkeypatch), name="scan.png", content=b"png", mime="image/png"))
     check_button(at).click().run()
 
-    assert "**No damaged pages** · Not checked — not checked in mock mode" in checklist_text(at)
+    assert ('<span class="workspace-badge workspace-badge--neutral">Not checked</span> '
+            '**No damaged pages** — not checked in mock mode') in checklist_text(at)

@@ -1,5 +1,6 @@
 """Upload one student's scan, check it, and save it for review."""
 
+import html
 import re
 
 import streamlit as st
@@ -87,6 +88,9 @@ if st.session_state.get("upload_outcome_for") != current:
 
 CHECK_ICONS = {"passed": "Ready", "failed": "Needs attention", "warning": "Please check", "skipped": "Not checked"}
 
+# pill colour for each check status, using the theme's badge tones
+CHECK_TONES = {"passed": "done", "failed": "retry", "warning": "attention", "skipped": "neutral"}
+
 
 def show_checklist(checks: list[dict]) -> None:
     """Show every content check with its result, passed ones included."""
@@ -96,16 +100,21 @@ def show_checklist(checks: list[dict]) -> None:
     lines = []
 
     for check in checks:
-        icon = CHECK_ICONS.get(check.get("status"), "•")
-        line = f"**{check.get('label', check.get('name', ''))}** · {icon}"
+        status = check.get("status")
+        label = html.escape(str(check.get("label", check.get("name", ""))))
+        pill = (
+            f'<span class="workspace-badge workspace-badge--{CHECK_TONES.get(status, "neutral")}">'
+            f'{CHECK_ICONS.get(status, "Not checked")}</span>'
+        )
+        line = f"{pill} **{label}**"
 
         if check.get("detail"):
-            line += f" — {check['detail']}"
+            line += f" — {html.escape(str(check['detail']))}"
 
-        lines.append(f"- {line}")
+        lines.append(line)
 
     with st.container(border=True):
-        st.markdown("**Checks**\n\n" + "\n".join(lines))
+        st.markdown("**Checks**\n\n" + "\n\n".join(lines), unsafe_allow_html=True)
 
 
 def send(force: bool) -> bool:
