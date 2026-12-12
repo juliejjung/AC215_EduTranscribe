@@ -233,7 +233,7 @@ def test_submission_includes_saved_ocr():
     with patch(
         "app.main.get_saved_submission",
         return_value=saved_result,
-    ):
+    ), patch("app.main.get_submission_priority", return_value=None):
         result = to_submission(manifest_record)
 
     assert result["ai_status"] == "completed"

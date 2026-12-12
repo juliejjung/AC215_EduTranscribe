@@ -5,6 +5,7 @@ import os
 import json
 import sqlite3
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from sqlalchemy import bindparam, text
 from sqlalchemy.engine import URL
@@ -120,6 +121,46 @@ def get_saved_submission(record_id: str):
 
 
 
+def get_submission_states(record_ids: list[str], *, include_priority: bool = False) -> dict:
+    """Read current state in bounded batches, rather than one round trip per row.
+
+    The join follows the current completed OCR run, exactly as the detail API
+    does. Missing submissions stay pending; historical runs are never substituted.
+    """
+    ids = list(dict.fromkeys(record_ids))
+    if not ids:
+        return {}
+    priority_column = (
+        "r.priority_assessment_json" if include_priority else "NULL"
+    )
+    priority_join = (
+        "LEFT JOIN ocr_runs r ON s.current_ocr_run_id = r.run_id "
+        "AND s.record_id = r.record_id AND r.status = 'completed'"
+        if include_priority else ""
+    )
+    query = text(
+        f"SELECT s.*, {priority_column} AS current_priority_json "
+        f"FROM submissions s {priority_join} WHERE s.record_id IN :record_ids"
+    ).bindparams(bindparam("record_ids", expanding=True))
+    engine = get_sqlalchemy_engine()
+    states = {}
+    try:
+        with engine.connect() as conn:
+            # Stay below SQLite's parameter limit; reuse one connection throughout.
+            for start in range(0, len(ids), 500):
+                rows = conn.execute(query, {"record_ids": ids[start:start + 500]}).mappings()
+                for row in rows:
+                    saved = dict(row)
+                    raw_priority = saved.pop("current_priority_json")
+                    states[saved["record_id"]] = (
+                        saved, json.loads(raw_priority) if raw_priority else None
+                    )
+        return states
+    finally:
+        if engine.dialect.name == "sqlite":
+            engine.dispose()
+
+
 def save_ocr_result(
     record_id: str,
     verbatim: str,
@@ -183,7 +224,6 @@ def save_ocr_result(
 
 
 
-from datetime import datetime, timezone
 
 
 
@@ -312,19 +352,40 @@ def save_teacher_review(
         if engine.dialect.name == 'sqlite':
             engine.dispose()
 
+class OCRAlreadyRunning(Exception):
+    """Another request owns the current document OCR execution."""
+
+
 def create_ocr_run(
     record_id: str,
     model_version: str | None = None,
     wandb_run_id: str | None = None,
     is_mock: bool = False,
+    *, exclusive: bool = False, lease_seconds: float = 300,
 ):
-    """Create a new OCR run without overwriting previous runs."""
+    """Create history; exclusive API requests serialize a short database claim."""
 
     run_id = str(uuid.uuid4())
     engine = get_sqlalchemy_engine()
 
     try:
         with engine.begin() as conn:
+            now = datetime.now(timezone.utc)
+            if exclusive:
+                # SQLite serializes the tiny claim transaction; PostgreSQL locks
+                # only this submission row. No connection is held during OCR.
+                if engine.dialect.name == 'sqlite':
+                    conn.exec_driver_sql("BEGIN IMMEDIATE")
+                conn.execute(text("INSERT INTO submissions(record_id) VALUES(:id) ON CONFLICT(record_id) DO NOTHING"), {"id": record_id})
+                if engine.dialect.name == 'postgresql':
+                    conn.execute(text("SELECT record_id FROM submissions WHERE record_id=:id FOR UPDATE"), {"id": record_id})
+                active = conn.execute(text("SELECT run_id, started_at FROM ocr_runs WHERE record_id=:id AND status='processing'"), {"id": record_id}).mappings().all()
+                for run in active:
+                    started = datetime.fromisoformat(run['started_at']).replace(tzinfo=timezone.utc)
+                    if started > now - timedelta(seconds=lease_seconds):
+                        raise OCRAlreadyRunning()
+                    conn.execute(text("UPDATE ocr_runs SET status='failed',error_message='request_lease_expired',completed_at=CURRENT_TIMESTAMP WHERE run_id=:run"), {"run": run['run_id']})
+                conn.execute(text("UPDATE submissions SET ai_status=CASE WHEN ai_transcription IS NULL THEN 'processing' ELSE 'completed' END WHERE record_id=:id"), {"id": record_id})
             conn.execute(
                 text("""
                     INSERT INTO ocr_runs (
@@ -333,18 +394,20 @@ def create_ocr_run(
                         model_version,
                         wandb_run_id,
                         status,
-                        is_mock
+                        is_mock, started_at
                     )
                     VALUES (
                         :run_id,
                         :record_id,
                         :model_version,
                         :wandb_run_id,
-                        'pending',
-                        :is_mock
+                        :status,
+                        :is_mock, :started_at
                     )
                 """),
                 {
+                    "status": "processing" if exclusive else "pending",
+                    "started_at": now.strftime("%Y-%m-%d %H:%M:%S.%f"),
                     "run_id": run_id,
                     "record_id": record_id,
                     "model_version": model_version,
@@ -436,6 +499,12 @@ def fail_ocr_run(run_id: str, error_message: str):
                 },
             )
 
+            conn.execute(text("""
+                UPDATE submissions SET ai_status='failed'
+                WHERE record_id=(SELECT record_id FROM ocr_runs WHERE run_id=:run)
+                  AND ai_transcription IS NULL
+                  AND NOT EXISTS(SELECT 1 FROM ocr_runs r WHERE r.record_id=submissions.record_id AND r.status='processing')
+            """), {"run": run_id})
             if result.rowcount != 1:
                 raise ValueError(
                     "Run not found or already finished"

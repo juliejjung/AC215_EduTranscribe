@@ -16,17 +16,17 @@ INSTRUMENT_LABELS = {
 }
 
 AI_STATUS_LABELS = {
-    AIStatus.PENDING: "⏳ Pending",
-    AIStatus.PROCESSING: "⚙️ Processing",
-    AIStatus.COMPLETED: "✅ Completed",
-    AIStatus.FAILED: "❌ Failed",
+    AIStatus.PENDING: "Not transcribed",
+    AIStatus.PROCESSING: "Transcribing",
+    AIStatus.COMPLETED: "Transcribed",
+    AIStatus.FAILED: "Needs retry",
 }
 
 REVIEW_STATUS_LABELS = {
     ReviewStatus.NOT_REVIEWED: "Not reviewed",
     ReviewStatus.APPROVED: "Approved",
     ReviewStatus.EDITED: "Edited",
-    ReviewStatus.FLAGGED: "🚩 Flagged",
+    ReviewStatus.FLAGGED: "Follow-up",
 }
 
 
