@@ -58,6 +58,11 @@ export default function(component) {
                         setTriggerValue('open',{record_id:row.record_id,visible,index:rows.indexOf(row),neighbors:rows.slice(rows.indexOf(row)+1,rows.indexOf(row)+4).concat(rows.slice(Math.max(0,rows.indexOf(row)-3),rows.indexOf(row)).reverse()).map(r=>r.record_id),offset:tr.getBoundingClientRect().top,scroll:getScroller().scrollTop});
                     };
                     td.append(button);
+                } else if (['transcription','review','priority'].includes(field) && row[field] != null) {
+                    // status as a coloured pill; text stays plain text, never HTML
+                    const pill = document.createElement('span');
+                    pill.className = `pill pill--${(data.tones || {})[row[field]] || 'neutral'}`;
+                    pill.textContent = String(row[field]); td.append(pill);
                 } else {td.textContent = String(row[field] ?? '—');}
                 if (field === 'priority') {
                     td.title = {High:'Classifier recommends earlier review. This is guidance, not a grade.',Standard:'Not prioritized by the classifier. Still available for review.','Not assessed':'No verified classifier score. Review manually when needed.'}[row.priority] || '';

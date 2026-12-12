@@ -2,15 +2,18 @@ import streamlit as st
 
 # local imports
 from core.api_client import get_client
-from core.theme import apply_theme
+from core.theme import BRAND_ASSETS, apply_theme
 from core.navigation import DASHBOARD_PAGE, REVIEW_PAGE, UPLOAD_PAGE
 
 st.set_page_config(
-    page_title="Student Writing Review",
-    page_icon="▤",
+    page_title="EduTranscribe",
+    page_icon=str(BRAND_ASSETS / "logo_mark.png"),
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+
+# brand lockup in the top bar
+st.logo(str(BRAND_ASSETS / "logo_header.png"), size="large")
 
 apply_theme()
 # create one client per browser session so mock reviews persist across pages

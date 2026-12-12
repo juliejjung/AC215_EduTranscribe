@@ -5,7 +5,10 @@ import streamlit.components.v2 as components
 
 from core.display import AI_STATUS_LABELS, INSTRUMENT_LABELS, REVIEW_STATUS_LABELS, truncate
 from core.review_priority import display_priority
-from core.theme import paper_placeholder
+from core.theme import BADGE_TONES, paper_placeholder
+
+# table priority values use short labels; colour them like the badges
+TABLE_TONES = {**BADGE_TONES, "High": "attention"}
 
 ASSETS = Path(__file__).with_name("essay_table_assets")
 _table = components.component(
@@ -28,6 +31,6 @@ def table_rows(submissions, priority_enabled=True):
 
 def essay_table(rows, initial_visible=25, restore=None):
     return _table(
-        key="essay_table", data=dict(rows=rows, paper=paper_placeholder(), initial_visible=initial_visible, restore=restore),
+        key="essay_table", data=dict(rows=rows, paper=paper_placeholder(), tones=TABLE_TONES, initial_visible=initial_visible, restore=restore),
         on_open_change=lambda: None, on_restored_change=lambda: None,
     )
