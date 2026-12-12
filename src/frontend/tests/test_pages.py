@@ -137,7 +137,7 @@ def test_previous_next(monkeypatch):
     at = open_review(run_app(monkeypatch), FIRST_RECORD)
 
     assert at.button(key="previous").disabled
-    assert at.caption[0].value == "Sample 1 of 9"
+    assert any(c.value == "Sample 1 of 9" for c in at.caption)
 
     at.button(key="next").click().run()
     assert at.title[0].value == "Student 900001 · TEWL"
@@ -156,7 +156,7 @@ def test_previous_next_follow_dashboard_list(monkeypatch):
     at.session_state["review_queue"] = ["900002_WIAT", "900005_WIAT"]
     at = open_review(at, "900002_WIAT")
 
-    assert at.caption[0].value == "Sample 1 of 2"
+    assert any(c.value == "Sample 1 of 2" for c in at.caption)
 
     at.button(key="next").click().run()
     assert at.title[0].value == "Student 900005 · WIAT"

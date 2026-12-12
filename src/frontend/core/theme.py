@@ -37,6 +37,7 @@ h2,h3 {letter-spacing:-.02em;}
 textarea {font-size:1rem !important;line-height:1.65 !important;color:#171717 !important;}
 [data-testid="stExpander"] {background:#fff;border-radius:6px;border-color:var(--line);}
 [data-testid="stTabs"] button {font-weight:600;}
+.st-key-review_pagination [data-testid="stCaptionContainer"] {text-align:center;}
 .results-title {font-size:1.4rem !important;line-height:1.25;margin:0 !important;padding:0 !important;}
 .workspace-badge {display:inline-block;border:1px solid #ddd;border-radius:4px;padding:.2rem .5rem;margin-right:.4rem;font-size:.9rem;background:#fafafa;color:#333;}
 .compare-box {background:#fff;border:1px solid #ddd;border-radius:6px;padding:1rem;line-height:1.8;font-size:1rem;white-space:pre-wrap;overflow-wrap:anywhere;min-height:160px;}

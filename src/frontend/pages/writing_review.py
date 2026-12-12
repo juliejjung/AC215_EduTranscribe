@@ -655,37 +655,8 @@ if pending:
 # Top navigation bar
 # ------------------------------------------------------------
 
-back_col, prev_col, position_col, next_col = st.columns(
-    [3, 2, 2, 2],
-    vertical_alignment="center",
-)
-
-if back_col.button("← Back to Writing Workspace", key="back"):
+if st.button("← Back to Writing Workspace", key="back"):
     request_navigation(None)
-
-if prev_col.button(
-    "← Previous",
-    disabled=prev_id is None,
-    width="stretch",
-    key="previous",
-):
-    request_navigation(prev_id)
-
-position_col.caption(f"Sample {position + 1} of {len(queue)}")
-
-if next_col.button(
-    "Next →",
-    disabled=next_id is None,
-    width="stretch",
-    key="next",
-):
-    request_navigation(next_id)
-
-
-leave_request = st.session_state.get("leave_request")
-
-if leave_request and leave_request["record_id"] == record_id:
-    confirm_leave(leave_request["target"])
 
 
 # ------------------------------------------------------------
@@ -698,16 +669,19 @@ st.title(
 )
 
 priority = assess(submission)
-badges(AI_STATUS_LABELS[submission.ai_status], REVIEW_STATUS_LABELS[submission.review_status],
-       *([f"Priority: {LABELS[priority.label]}"] if submission.ai_status == AIStatus.COMPLETED else []))
+with st.container(horizontal=True, horizontal_alignment="distribute",
+                  vertical_alignment="center", key="review_status_row"):
+    with st.container(width="content"):
+        badges(AI_STATUS_LABELS[submission.ai_status], REVIEW_STATUS_LABELS[submission.review_status],
+               *([f"Priority: {LABELS[priority.label]}"] if submission.ai_status == AIStatus.COMPLETED else []))
+    if isinstance(client, HttpClient) and st.button(
+        "Refresh sample", key="refresh_sample", disabled=has_unsaved_changes,
+        help="Reload the latest saved version. Save or discard your edits first.",
+    ):
+        client.invalidate_submissions()
+        st.rerun()
 if submission.ai_status == AIStatus.COMPLETED:
     review_save_state(record_id, has_unsaved_changes, bool(submission.reviewed_at))
-if isinstance(client, HttpClient) and st.button(
-    "Refresh sample", key="refresh_sample", disabled=has_unsaved_changes,
-    help="Reload the latest saved version. Save or discard your edits first.",
-):
-    client.invalidate_submissions()
-    st.rerun()
 annotation_message = st.session_state.pop("annotation_message", None)
 if annotation_message:
     st.success(annotation_message)
@@ -782,63 +756,63 @@ with review_col:
     if submission.ai_status != AIStatus.COMPLETED:
         if not ocr_enabled:
             st.caption("Transcription is not enabled in this workspace.")
-        st.stop()
+    else:
+        st.text_area(
+            "Transcription (what the student wrote)",
+            value=current["transcription"], height=150, key=field_key("transcription"),
+            help="Correct recognition errors while keeping the student's original spelling and wording.",
+        )
+        st.text_area(
+            "Interpretation (adult-readable meaning)",
+            value=current["interpretation"], height=150, key=field_key("interpretation"),
+        )
+        if current["transcription"] != (submission.ai_transcription or "") or current["interpretation"] != (submission.ai_interpretation or ""):
+            if st.button("View changes", key="view_changes"):
+                view_changes(submission.ai_transcription or "", current["transcription"],
+                             submission.ai_interpretation or "", current["interpretation"])
 
-    st.text_area(
-        "Transcription (what the student wrote)",
-        value=current["transcription"], height=150, key=field_key("transcription"),
-        help="Correct recognition errors while keeping the student's original spelling and wording.",
-    )
-    st.text_area(
-        "Interpretation (adult-readable meaning)",
-        value=current["interpretation"], height=150, key=field_key("interpretation"),
-    )
-    if current["transcription"] != (submission.ai_transcription or "") or current["interpretation"] != (submission.ai_interpretation or ""):
-        if st.button("View changes", key="view_changes"):
-            view_changes(submission.ai_transcription or "", current["transcription"],
-                         submission.ai_interpretation or "", current["interpretation"])
+        st.text_area(
+            "Teacher notes (optional)",
+            value=current["notes"],
+            key=field_key("notes"),
+        )
 
-    st.text_area(
-        "Teacher notes (optional)",
-        value=current["notes"],
-        key=field_key("notes"),
-    )
+        st.checkbox(
+            "Flag for follow-up",
+            value=current["flagged"],
+            key=field_key("flagged"),
+        )
 
-    st.checkbox(
-        "Flag for follow-up",
-        value=current["flagged"],
-        key=field_key("flagged"),
-    )
+        save_col, save_next_col = st.columns(2)
 
-    save_col, save_next_col = st.columns(2)
+        if save_col.button(
+            "Save review",
+            type="primary",
+            width="stretch",
+            key="save_review",
+        ):
+            if save_review():
+                st.rerun()
 
-    if save_col.button(
-        "Save review",
-        type="primary",
-        width="stretch",
-        key="save_review",
-    ):
-        if save_review():
-            st.rerun()
+        if save_next_col.button(
+            "Save and Next →",
+            disabled=next_id is None,
+            width="stretch",
+            key="save_and_next",
+        ):
+            if save_review():
+                go_to(next_id)
 
-    if save_next_col.button(
-        "Save and Next →",
-        disabled=next_id is None,
-        width="stretch",
-        key="save_and_next",
-    ):
-        if save_review():
-            go_to(next_id)
-
-    if next_id is None:
-        st.caption("This is the last writing sample in the list.")
+        if next_id is None:
+            st.caption("This is the last writing sample in the list.")
 
 # ------------------------------------------------------------
 # Document chat
 # ------------------------------------------------------------
 
 if (
-    isinstance(client, HttpClient)
+    submission.ai_status == AIStatus.COMPLETED
+    and isinstance(client, HttpClient)
     and os.getenv("ENABLE_CHAT_MEMORY", "false").lower() == "true"
 ):
     from core.document_chat import render_document_chat
@@ -848,3 +822,21 @@ if (
         record_id,
         has_unsaved_changes,
     )
+
+
+# Previous / Next belong after the work, including samples awaiting transcription.
+with st.container(key="review_pagination"):
+    st.divider()
+    prev_col, position_col, next_col = st.columns([1, 2, 1], vertical_alignment="center")
+    if prev_col.button("← Previous", disabled=prev_id is None,
+                       width="stretch", key="previous"):
+        request_navigation(prev_id)
+    position_col.caption(f"Sample {position + 1} of {len(queue)}")
+    if next_col.button("Next →", disabled=next_id is None,
+                       width="stretch", key="next"):
+        request_navigation(next_id)
+
+# Process requests from either the top Back button or bottom pagination.
+leave_request = st.session_state.get("leave_request")
+if leave_request and leave_request["record_id"] == record_id:
+    confirm_leave(leave_request["target"])

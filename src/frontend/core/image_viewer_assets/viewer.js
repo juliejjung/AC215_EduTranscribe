@@ -32,9 +32,9 @@ export default function({data,parentElement,setTriggerValue}) {
     }
     viewport.onscroll=()=>{view.left=viewport.scrollLeft;view.top=viewport.scrollTop;};
     canvas.onpointerdown=e=>{if(e.button!==0)return;drag={x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop,moved:false};canvas.setPointerCapture(e.pointerId);};
-    canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>6)drag.moved=true;if(drag.moved){viewport.scrollLeft=drag.left-dx;viewport.scrollTop=drag.top-dy;}};
+    canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>6)drag.moved=true;if(drag.moved){canvas.classList.toggle('panning',viewport.scrollWidth>viewport.clientWidth || viewport.scrollHeight>viewport.clientHeight);viewport.scrollLeft=drag.left-dx;viewport.scrollTop=drag.top-dy;}};
     canvas.onpointerup=e=>{
-        if(!drag)return;const moved=drag.moved;drag=null;if(moved)return;
+        if(!drag)return;const moved=drag.moved;drag=null;canvas.classList.remove('panning');if(moved)return;
         const r=canvas.getBoundingClientRect(),rx=(e.clientX-r.left)*canvas.width/r.width,ry=(e.clientY-r.top)*canvas.height/r.height;
         const w=image.naturalWidth,h=image.naturalHeight;
         let x=rx,y=ry;
@@ -43,7 +43,7 @@ export default function({data,parentElement,setTriggerValue}) {
         else if(view.angle===270){x=w-1-ry;y=rx;}
         setTriggerValue('click',{x:Math.max(0,Math.min(w-1,Math.round(x))),y:Math.max(0,Math.min(h-1,Math.round(y)))});
     };
-    canvas.onpointercancel=()=>{drag=null;};
+    canvas.onpointercancel=canvas.onlostpointercapture=()=>{drag=null;canvas.classList.remove('panning');};
     image.onload=render;image.src=data.src;
     const observer=new ResizeObserver(render);observer.observe(viewport);
     return ()=>{alive=false;cancelAnimationFrame(frame);observer.disconnect();views.set(data.view_id,view);};

@@ -81,6 +81,17 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     before=table.locator('tr[data-record-id="900130_BEAVER"]').bounding_box()['y']
                     target.click()
                     expect(page.get_by_role('heading',name='Student 900130 · Beaver',exact=True)).to_be_visible()
+                    footer=page.locator('.st-key-review_pagination')
+                    expect(footer.get_by_role('button',name='← Previous',exact=True)).to_have_count(1)
+                    expect(footer.get_by_role('button',name='Next →',exact=True)).to_have_count(1)
+                    assert footer.bounding_box()['y'] > page.get_by_role('button',name='Save review',exact=True).bounding_box()['y']
+                    status=page.locator('.st-key-review_status_row')
+                    refresh=status.get_by_role('button',name='Refresh sample',exact=True)
+                    expect(refresh).to_be_visible()
+                    badge=status.locator('.workspace-badge').first.bounding_box()
+                    refresh_box=refresh.bounding_box()
+                    assert abs(badge['y']+badge['height']/2-refresh_box['y']-refresh_box['height']/2)<4
+                    assert refresh_box['x']+refresh_box['width'] > status.bounding_box()['x']+status.bounding_box()['width']-2
                     field=page.get_by_role('textbox',name='Transcription (what the student wrote)',exact=True)
                     field.fill('Teacher correction')
                     expect(page.get_by_text('Unsaved changes',exact=True)).to_be_visible()
@@ -107,6 +118,7 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     page.evaluate('clearInterval(window.__fadeCheck)')
                     canvas=page.locator('canvas[aria-label="Handwriting page with numbered note pins"]')
                     expect(canvas).to_be_visible()
+                    assert canvas.evaluate('e => getComputedStyle(e).cursor') == 'default'
                     w,h=canvas.evaluate('(e)=>[e.width,e.height]');x,y=round(w*.27),round(h*.31)
                     def click_original(angle):
                         rx,ry={0:(x,y),90:(h-1-y,x),180:(w-1-x,h-1-y),270:(y,w-1-x)}[angle]
