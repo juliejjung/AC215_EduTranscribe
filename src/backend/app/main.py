@@ -3,6 +3,8 @@ import csv
 import hashlib
 import io
 import json
+import logging
+import time
 import os
 import re
 import shutil
@@ -25,6 +27,7 @@ import google.oauth2.id_token
 from app.database import (
     initialize_database,
     get_saved_submission,
+    get_submission_states,
     get_submission_priority,
     save_teacher_review,
     list_image_annotations,
@@ -32,6 +35,7 @@ from app.database import (
     update_image_annotation,
     delete_image_annotation,
     create_ocr_run,
+    OCRAlreadyRunning,
     fail_ocr_run,
     get_ocr_history,
     finalize_ocr_run,
@@ -492,7 +496,7 @@ def health():
         "ocr_configured": bool(OCR_SERVICE_URL),
         "manifest_available": MANIFEST_PATH.is_file(),
         "revision": os.getenv("K_REVISION"),
-        "review_priority_enabled": os.getenv("ENABLE_REVIEW_PRIORITY", "false").lower() == "true",
+        "review_priority_enabled": os.getenv("ENABLE_REVIEW_PRIORITY", "true").lower() == "true",
         "review_priority_model_sha256": review_priority.MODEL_SHA,
     }
 
@@ -944,7 +948,7 @@ def response_page_image(
 # Frontend-compatible submission endpoints
 # --------------------------------------------------
 
-def to_submission(row: dict) -> dict:
+def to_submission(row: dict, *, states: dict | None = None) -> dict:
     """Combine manifest metadata with saved application state."""
 
     try:
@@ -965,7 +969,11 @@ def to_submission(row: dict) -> dict:
 
     record_id = row["record_id"]
 
-    saved = get_saved_submission(record_id) or {}
+    if states is None:
+        saved = get_saved_submission(record_id) or {}
+        priority = get_submission_priority(record_id)
+    else:
+        saved, priority = states.get(record_id, ({}, None))
 
     return {
         "record_id": record_id,
@@ -973,9 +981,7 @@ def to_submission(row: dict) -> dict:
         "instrument": row["instrument"],
         "num_pages": len(page_paths),
         "priority_assessment": review_priority.for_submission(
-            get_submission_priority(record_id), saved, len(page_paths))
-            if os.getenv("ENABLE_REVIEW_PRIORITY", "false").lower() == "true"
-            else {"status": "not_scored", "score": None, "reason": "priority_disabled"},
+            priority, saved, len(page_paths)),
         "ai_status": saved.get(
             "ai_status",
             "pending",
@@ -1009,13 +1015,27 @@ def to_submission(row: dict) -> dict:
 def list_submissions():
     """Return submissions for Streamlit."""
 
-    records = load_manifest()
-
-    return [
-        to_submission(row)
-        for row in records
+    started = time.perf_counter()
+    records = [
+        row for row in load_manifest()
         if row.get("student_data_match_status") in VERIFIED_STATUSES
     ]
+    manifest_done = time.perf_counter()
+    states = get_submission_states(
+        [row["record_id"] for row in records],
+        include_priority=True,
+    )
+    database_done = time.perf_counter()
+    result = [to_submission(row, states=states) for row in records]
+    finished = time.perf_counter()
+    logging.getLogger(__name__).info(
+        "submissions_list count=%d manifest_ms=%.1f database_ms=%.1f "
+        "serialize_ms=%.1f total_ms=%.1f",
+        len(result), (manifest_done - started) * 1000,
+        (database_done - manifest_done) * 1000,
+        (finished - database_done) * 1000, (finished - started) * 1000,
+    )
+    return result
 
 
 @app.get("/submissions/{record_id}")
@@ -1160,10 +1180,13 @@ async def transcribe_document(record_id: str):
             )
         )
 
-    # Create a new historical OCR run.
-    run_id = create_ocr_run(
-        record_id=record_id,
-    )
+    # Claim once across sessions/replicas; a second concurrent click cannot
+    # start another model request. Existing teacher reviews remain unchanged.
+    try:
+        run_id = create_ocr_run(record_id=record_id, exclusive=True,
+                                lease_seconds=max(300, OCR_TIMEOUT_SECONDS + 60))
+    except OCRAlreadyRunning:
+        raise HTTPException(409, "OCR is already running for this document.") from None
 
     try:
         # Retrieve previous teacher corrections only when
@@ -1209,7 +1232,7 @@ async def transcribe_document(record_id: str):
 
         priority_assessment = review_priority.assess_result(
             len(images), result,
-            enabled=os.getenv("ENABLE_REVIEW_PRIORITY", "false").lower() == "true",
+            enabled=os.getenv("ENABLE_REVIEW_PRIORITY", "true").lower() == "true",
             memory_enabled=retrieval_enabled,
         )
 

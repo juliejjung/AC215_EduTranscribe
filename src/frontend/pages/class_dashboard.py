@@ -1,189 +1,113 @@
-import os
-from core.review_priority import assess, prioritize, HIGH, STANDARD, UNSCORED
+"""Compact, filterable writing list with explicit single-essay actions."""
+from collections import Counter
 
-import pandas as pd
 import streamlit as st
 
-# local imports
 from core.api_client import APIClientError
-from core.display import (
-    AI_STATUS_LABELS,
-    INSTRUMENT_LABELS,
-    REVIEW_STATUS_LABELS,
-    matches_search,
-    truncate,
-)
-from core.navigation import REVIEW_PAGE
-from core.schemas import AIStatus, ReviewStatus
+from core.display import INSTRUMENT_LABELS, REVIEW_STATUS_LABELS, matches_search
+from core.essay_table import essay_table, table_rows
+from core.navigation import REVIEW_PAGE, UPLOAD_PAGE
+from core.review_priority import HIGH, STANDARD, UNSCORED, LABELS, assess, prioritize
 
-st.title("📋 Class Dashboard")
-st.caption("Overview of student writing samples and their review progress.")
-
-priority_enabled = os.getenv("ENABLE_PRIORITY_REVIEW", "false").lower() == "true"
 client = st.session_state.client
+priority_enabled = True
+heading, add = st.columns([4, 1], vertical_alignment="center")
+with heading:
+    st.title("Class Dashboard")
+with add:
+    if st.button("＋ Add scan", key="add_scan", type="primary", width="stretch"):
+        st.switch_page(UPLOAD_PAGE)
 
-# Load submissions with API error handling
 try:
-    submissions = client.list_submissions()
+    with st.spinner("Loading writing samples..."):
+        submissions = client.list_submissions()
 except APIClientError as exc:
     st.error(f"Unable to load submissions. {exc}")
+    if st.button("Try again", key="retry_dashboard"):
+        st.rerun()
     st.stop()
 
-# Summary metrics
-ready_for_review = [
-    s
-    for s in submissions
-    if s.ai_status == AIStatus.COMPLETED
-    and s.review_status == ReviewStatus.NOT_REVIEWED
-]
 
-reviewed = [
-    s
-    for s in submissions
-    if s.review_status != ReviewStatus.NOT_REVIEWED
-]
+def remember_filter(widget, stored):
+    st.session_state[stored] = st.session_state[widget]
+    st.session_state["dashboard_visible"] = 25
+    st.session_state.pop("dashboard_anchor", None)
+    st.session_state.pop("dashboard_restore", None)
 
-col1, col2, col3, col4 = st.columns(4)
 
-col1.metric("Writing samples", len(submissions))
+def filter_state(widget, stored, default):
+    if widget not in st.session_state:
+        st.session_state[widget] = st.session_state.get(stored, default)
+    return dict(key=widget, on_change=remember_filter, args=(widget, stored))
 
-col2.metric(
-    "AI completed",
-    sum(s.ai_status == AIStatus.COMPLETED for s in submissions),
-)
 
-col3.metric("Ready for review", len(ready_for_review))
-col4.metric("Reviewed", len(reviewed))
+def clear_filters():
+    for widget, stored, value in [
+        ("search", "saved_dashboard_search", ""),
+        ("dashboard_tasks", "saved_dashboard_tasks", []),
+        ("dashboard_statuses", "saved_dashboard_statuses", []),
+        ("dashboard_priorities", "saved_dashboard_priorities", []),
+    ]:
+        st.session_state[widget] = value
+        st.session_state[stored] = value
+    st.session_state["dashboard_visible"] = 25
+    st.session_state.pop("dashboard_anchor", None)
+    st.session_state.pop("dashboard_restore", None)
 
-if priority_enabled:
-    high_count = sum(assess(s).label == HIGH for s in ready_for_review)
-    st.caption(f"{high_count} unreviewed samples marked High priority. Priority suggests what to review first; all writing remains available.")
-    submissions = prioritize(submissions)
 
-# Search and filters
-search_col, task_col, status_col = st.columns([2, 1, 1])
-
-search = search_col.text_input(
-    "Search",
-    placeholder="Student ID or transcription text",
-    key="search",
-)
-
+# Counts refer to the full class list, so choosing a filter never hides its options.
+task_counts = Counter(s.instrument for s in submissions)
+status_counts = Counter(s.review_status for s in submissions)
+search_col, task_col, status_col, priority_col = st.columns([2, 1, 1, 1])
+search = search_col.text_input("Search", placeholder="Student ID or transcription", **filter_state("search", "saved_dashboard_search", ""))
 selected_instruments = task_col.multiselect(
-    "Writing task",
-    options=list(INSTRUMENT_LABELS),
-    format_func=INSTRUMENT_LABELS.get,
+    "Writing task", options=list(INSTRUMENT_LABELS), placeholder=f"All tasks ({len(submissions)})",
+    format_func=lambda task: f"{INSTRUMENT_LABELS[task]} ({task_counts[task]})",
+    **filter_state("dashboard_tasks", "saved_dashboard_tasks", []),
 )
-
 selected_review_statuses = status_col.multiselect(
-    "Review status",
-    options=list(REVIEW_STATUS_LABELS),
-    format_func=REVIEW_STATUS_LABELS.get,
+    "Review status", options=list(REVIEW_STATUS_LABELS), placeholder=f"All statuses ({len(submissions)})",
+    format_func=lambda status: f"{REVIEW_STATUS_LABELS[status]} ({status_counts[status]})",
+    **filter_state("dashboard_statuses", "saved_dashboard_statuses", []),
 )
+priority_counts = Counter(assess(s).label for s in submissions)
+selected_priorities = priority_col.multiselect(
+    "Review priority", [HIGH, STANDARD, UNSCORED], placeholder=f"All priorities ({len(submissions)})",
+    format_func=lambda label: f"{LABELS[label]} ({priority_counts[label]})",
+    help="Classifier guidance: High means review sooner; Standard means not prioritized. Not assessed means no verified score. All writing remains available.",
+    **filter_state("dashboard_priorities", "saved_dashboard_priorities", []),
+)
+filtered = [s for s in submissions if matches_search(s, search)
+            and (not selected_instruments or s.instrument in selected_instruments)
+            and (not selected_review_statuses or s.review_status in selected_review_statuses)
+            and (not selected_priorities or assess(s).label in selected_priorities)]
 
-selected_priorities = st.multiselect("Review priority", options=[HIGH, STANDARD, UNSCORED]) if priority_enabled else []
-
-filtered = [
-    s
-    for s in submissions
-    if matches_search(s, search)
-    and (not selected_priorities or assess(s).label in selected_priorities)
-    and (not selected_instruments or s.instrument in selected_instruments)
-    and (
-        not selected_review_statuses
-        or s.review_status in selected_review_statuses
-    )
-]
+summary, sort, clear, refresh = st.columns([3, 1.5, 1, 1], vertical_alignment="center")
+order = sort.selectbox("Sort by", ["Student ID", "Review priority"], **filter_state("dashboard_sort", "saved_dashboard_sort", "Student ID"), label_visibility="collapsed")
+if order == "Review priority":
+    filtered = prioritize(filtered)
+else:
+    filtered = sorted(filtered, key=lambda s: (s.student_id, s.instrument, s.record_id))
+summary.markdown(f"**Writing samples ({len(filtered)})**")
+if search or selected_instruments or selected_review_statuses or selected_priorities:
+    clear.button("Clear filters", key="clear_filters", on_click=clear_filters, width="stretch")
+if refresh.button("Refresh", width="stretch"):
+    if hasattr(client, "invalidate_submissions"):
+        client.invalidate_submissions()
+    st.rerun()
 
 if not filtered:
     st.info("No writing samples match your search or filters.")
     st.stop()
 
-# Display only the first 25 matching submissions.
-
-# Paginate submissions to avoid rendering the entire dataset.
-PAGE_SIZE = 25
-
-total_pages = max(
-    1,
-    (len(filtered) + PAGE_SIZE - 1) // PAGE_SIZE,
-)
-
-page = st.selectbox(
-    "Page",
-    options=list(range(1, total_pages + 1)),
-    format_func=lambda p: f"Page {p} of {total_pages}",
-)
-
-start = (page - 1) * PAGE_SIZE
-displayed = filtered[start:start + PAGE_SIZE]
-
-st.caption(
-    f"Showing {start + 1}-{start + len(displayed)} "
-    f"of {len(filtered)} matching submissions"
-)
-
-
-# Cache thumbnails for the current session.
-thumbnails = st.session_state.setdefault("thumbnails", {})
-
-# Only fetch thumbnails for the currently displayed page.
-# Dashboard performance: do not download full-resolution images.
-# Full images remain available on the Writing Review page.
-thumbnails = {}
-
-
-# Build the dashboard table.
-# Missing thumbnails display as empty images without caching failures.
-table = pd.DataFrame(
-    [
-        {
-            "Handwriting": thumbnails.get(s.record_id),
-            "Student ID": s.student_id,
-            "Writing task": INSTRUMENT_LABELS[s.instrument],
-            "Transcription preview": truncate(s.ai_transcription),
-            "Pages": s.num_pages,
-            "AI status": AI_STATUS_LABELS[s.ai_status],
-            "Review status": REVIEW_STATUS_LABELS[s.review_status],
-            **({"Review priority": assess(s).label} if priority_enabled else {}),
-        }
-        for s in displayed
-    ]
-)
-
-st.write("Select a row to open its Writing Review.")
-
-# A new key after each selection gives a fresh, unselected table when the
-# teacher returns, so the old selection doesn't reopen the review page.
-table_version = st.session_state.get("table_version", 0)
-
-event = st.dataframe(
-    table,
-    hide_index=True,
-    width="stretch",
-    row_height=64,
-    column_config={
-        "Handwriting": st.column_config.ImageColumn(width="small"),
-        "Student ID": st.column_config.TextColumn(width="small"),
-        "Writing task": st.column_config.TextColumn(width="small"),
-        "Transcription preview": st.column_config.TextColumn(width="large"),
-        "Pages": st.column_config.NumberColumn(width="small"),
-    },
-    on_select="rerun",
-    selection_mode="single-row",
-    key=f"submissions_table_{table_version}",
-)
-
-# Row positions refer to the original order, even if the table is sorted.
-selected_rows = event.selection.rows
-
-if selected_rows:
-    st.session_state.review_queue = [
-        s.record_id for s in displayed
-    ]
-    st.session_state.selected_record_id = (
-        displayed[selected_rows[0]].record_id
-    )
-    st.session_state.table_version = table_version + 1
-
-    st.switch_page(REVIEW_PAGE)
+restore = st.session_state.get("dashboard_anchor") if st.session_state.pop("dashboard_restore", False) else None
+result = essay_table(table_rows(filtered, priority_enabled), st.session_state.get("dashboard_visible", 25), restore)
+if result.open:
+    # Accept only a record in this session's current filtered queue.
+    record_id = result.open.get("record_id")
+    if record_id in {s.record_id for s in filtered}:
+        st.session_state.dashboard_visible = min(len(filtered), max(25, int(result.open.get("visible", 25))))
+        st.session_state.dashboard_anchor = dict(result.open)
+        st.session_state.review_queue = [s.record_id for s in filtered]
+        st.session_state.selected_record_id = record_id
+        st.switch_page(REVIEW_PAGE)

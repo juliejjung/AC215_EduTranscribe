@@ -1,13 +1,17 @@
 
 import os
 
-import requests
+from core.api_client import APIClientError, HttpClient
+from core.navigation import DASHBOARD_PAGE
 import streamlit as st
 
 API_BASE_URL = os.getenv(
     "API_BASE_URL",
     "http://127.0.0.1:8000"
 ).rstrip("/")
+
+if st.button("← Back to Dashboard", key="processed_back"):
+    st.switch_page(DASHBOARD_PAGE)
 
 st.title("Processed Handwriting Documents")
 
@@ -16,16 +20,18 @@ st.caption(
     "reference transcriptions have not been verified."
 )
 
-try:
-    response = requests.get(
-        f"{API_BASE_URL}/documents",
-        timeout=30,
-    )
-    response.raise_for_status()
-    documents = response.json()
+# Reuse session authentication and the canonical service audience.
+client = st.session_state.get("client")
+if not isinstance(client, HttpClient):
+    client = HttpClient(API_BASE_URL, auth_mode=os.getenv("API_AUTH_MODE", "none"))
 
-except requests.RequestException as exc:
-    st.error(f"Cannot connect to backend: {exc}")
+try:
+    with st.spinner("Loading processed documents..."):
+        documents = client.list_documents()
+except APIClientError as exc:
+    st.error(f"Unable to load documents. {exc}")
+    if st.button("Retry"):
+        st.rerun()
     st.stop()
 
 st.success(f"Loaded {len(documents)} documents")
@@ -50,20 +56,11 @@ st.write("Pages:", document["num_pages"])
 st.write("Metadata matching:", document["match_status"])
 
 for page in range(1, document["num_pages"] + 1):
-    image_response = requests.get(
-        f"{API_BASE_URL}/documents/"
-        f"{document['record_id']}/pages/{page}",
-        timeout=60,
-    )
-
-    if image_response.ok:
-        st.image(
-            image_response.content,
-            caption=f"Page {page}",
-            use_container_width=True,
-        )
-    else:
-        st.error(f"Failed to load page {page}")
+    try:
+        image_bytes = client.get_document_page(document["record_id"], page)
+        st.image(image_bytes, caption=f"Page {page}", use_container_width=True)
+    except APIClientError as exc:
+        st.error(f"Unable to load page {page}. {exc}")
 
 
 st.divider()
@@ -79,18 +76,12 @@ if st.button("Transcribe Document", type="primary",
              disabled=os.getenv("ENABLE_OCR_ACTION", "false").lower() != "true"):
     with st.spinner("Transcribing handwriting..."):
         try:
-            response = requests.post(
-                f"{API_BASE_URL}/documents/"
-                f"{document['record_id']}/transcribe",
-                timeout=180,
-            )
-            response.raise_for_status()
-            result = response.json()["ocr_result"]
+            result = client.transcribe_document(document["record_id"])["ocr_result"]
 
             st.session_state["ocr_result"] = result
             st.session_state["ocr_record_id"] = document["record_id"]
 
-        except requests.RequestException as exc:
+        except APIClientError as exc:
             st.error(f"Transcription failed: {exc}")
 
 if (

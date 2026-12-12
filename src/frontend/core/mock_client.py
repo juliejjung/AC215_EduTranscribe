@@ -39,6 +39,7 @@ class MockClient:
         }
 
         self._image_annotations: dict[str, dict] = {}
+        self._page_texts = {s.record_id: s.ai_transcription or "(synthetic page)" for s in self._submissions.values()}
 
     def list_submissions(self) -> list[Submission]:
         return [
@@ -49,6 +50,22 @@ class MockClient:
     def get_submission(self, record_id: str) -> Submission:
         return self._submissions[record_id].model_copy()
 
+    def invalidate_submissions(self):
+        """Synthetic state is always read directly."""
+
+    def transcribe_document(self, record_id):
+        """Preview-only result, explicitly unscored; never call an external model."""
+        original = self._submissions[record_id]
+        literal = original.ai_transcription or "This is a synthetic practice transcription."
+        readable = original.ai_interpretation or literal
+        self._submissions[record_id] = original.model_copy(update={
+            "ai_status": AIStatus.COMPLETED, "ai_transcription": literal,
+            "ai_interpretation": readable, "priority_assessment": {
+                "status": "not_scored", "score": None, "reason": "mock_result"},
+        })
+        return {"saved": True, "run_id": str(uuid.uuid4()), "ocr_result": {"is_mock": True},
+                "priority_assessment": {"status": "not_scored", "score": None}}
+
     # Draw a placeholder "handwriting" page from synthetic text.
     # Page numbers are 1-indexed.
     def get_page_image(self, record_id: str, page: int) -> bytes:
@@ -57,7 +74,7 @@ class MockClient:
         if not 1 <= page <= submission.num_pages:
             raise ValueError("Invalid page number")
 
-        text = submission.ai_transcription or "(synthetic page)"
+        text = self._page_texts.get(record_id, "(synthetic page)")
 
         words = text.split()
         per_page = max(1, -(-len(words) // submission.num_pages))
