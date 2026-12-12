@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 import os
 import time
 from typing import Protocol
@@ -10,6 +11,7 @@ import requests
 from pydantic import ValidationError
 
 from .schemas import Submission, TeacherReview
+from .read_cache import SessionReadCache
 
 
 # Configure frontend API logging
@@ -61,6 +63,10 @@ class APIClientError(Exception):
     """A safe, user-facing error for backend API failures."""
 
 
+class OCRAlreadyRunning(APIClientError):
+    """The existing server request should be observed, not resubmitted."""
+
+
 class HttpClient:
     def __init__(
         self,
@@ -71,6 +77,11 @@ class HttpClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.auth_mode = auth_mode.lower()
+        # This client belongs to one Streamlit session; never share student data
+        # through a process-wide cache. Other sessions' changes expire in 15s.
+        self._reads = SessionReadCache()
+        self._submissions_cache = None
+        self._submissions_cached_at = 0.0
 
         if self.auth_mode not in ("none", "google"):
             raise ValueError(
@@ -124,6 +135,10 @@ class HttpClient:
             if method == "POST"
             else "/submissions"
         )
+
+        if method.upper() not in ("GET", "HEAD"):
+            # A failed response can still follow a committed backend mutation.
+            self.invalidate_submissions()
 
         start_time = time.perf_counter()
 
@@ -240,17 +255,27 @@ class HttpClient:
                 "The server returned invalid data. Please try again later."
             ) from exc
 
+    def invalidate_submissions(self) -> None:
+        """Refresh after local mutations or an explicit teacher refresh."""
+        self._submissions_cache = None
+        self._reads.clear()
+
     def list_submissions(self) -> list[Submission]:
+        if (self._submissions_cache is not None
+                and time.monotonic() - self._submissions_cached_at < 15):
+            return deepcopy(self._submissions_cache)
+        # Do not serve expired data if refresh fails.
+        self._submissions_cache = None
         try:
             data = self._get("/submissions").json()
 
             if not isinstance(data, list):
                 raise ValueError("Expected a list of submissions")
 
-            return [
-                Submission.model_validate(item)
-                for item in data
-            ]
+            items = [Submission.model_validate(item) for item in data]
+            self._submissions_cache = items
+            self._submissions_cached_at = time.monotonic()
+            return deepcopy(items)
 
         except (ValueError, ValidationError, TypeError) as exc:
             logger.error(
@@ -261,8 +286,10 @@ class HttpClient:
             ) from exc
 
     def get_submission(self, record_id: str) -> Submission:
-        response = self._get(f"/submissions/{record_id}")
-        return self._parse_submission(response)
+        return self._reads.get(
+            ("submission", record_id),
+            lambda: self._parse_submission(self._get(f"/submissions/{record_id}")),
+        )
 
     def get_ocr_runs(self, record_id: str) -> list[dict]:
         """Retrieve historical OCR executions for a submission."""
@@ -303,6 +330,9 @@ class HttpClient:
             ) from exc
 
     def get_page_image(self, record_id: str, page: int) -> bytes:
+        return self._reads.get(("page", record_id, page), lambda: self._fetch_page_image(record_id, page))
+
+    def _fetch_page_image(self, record_id: str, page: int) -> bytes:
         response = self._get(
             f"/submissions/{record_id}/pages/{page}"
         )
@@ -317,14 +347,43 @@ class HttpClient:
 
         return response.content
 
+    def list_documents(self) -> list[dict]:
+        return self._reads.get(("documents",), self._fetch_documents)
+
+    def _fetch_documents(self) -> list[dict]:
+        """Use the same authenticated transport as the dashboard."""
+        try:
+            data = self._get("/documents").json()
+            if not isinstance(data, list) or not all(
+                isinstance(item, dict) and isinstance(item.get("record_id"), str)
+                and isinstance(item.get("num_pages"), int)
+                and item["num_pages"] >= 0 and "instrument" in item
+                and "match_status" in item for item in data
+            ):
+                raise ValueError("Invalid documents response")
+            return data
+        except (ValueError, TypeError) as exc:
+            raise APIClientError("The server returned invalid document data.") from exc
+
+    def get_document_page(self, record_id: str, page: int) -> bytes:
+        return self._reads.get(("document_page", record_id, page), lambda: self._fetch_document_page(record_id, page))
+
+    def _fetch_document_page(self, record_id: str, page: int) -> bytes:
+        response = self._get(f"/documents/{record_id}/pages/{page}")
+        if not response.content:
+            raise APIClientError("The document image could not be loaded.")
+        return response.content
+
     def transcribe_document(self, record_id: str) -> dict:
         """Trigger OCR for a processed writing composition."""
 
         response = self._request(
             "POST",
             f"/documents/{record_id}/transcribe",
-            timeout=180,
+            timeout=240, allowed_statuses=(409,),
         )
+        if response.status_code == 409:
+            raise OCRAlreadyRunning("Transcription is already in progress. Checking progress instead of starting again.")
 
         try:
             result = response.json()
@@ -333,7 +392,7 @@ class HttpClient:
             return result
         except ValueError as exc:
             raise APIClientError(
-                "The OCR result could not be verified."
+                "The transcription result could not be verified."
             ) from exc
 
     def upload_scan(
@@ -462,11 +521,13 @@ class HttpClient:
     # Handwriting image annotations
     # --------------------------------------------------------
 
-    def list_image_annotations(
-        self,
-        record_id: str,
-        page_number: int,
-    ) -> list[dict]:
+    def list_image_annotations(self, record_id: str, page_number: int) -> list[dict]:
+        return self._reads.get(
+            ("annotations", record_id, page_number),
+            lambda: self._fetch_image_annotations(record_id, page_number),
+        )
+
+    def _fetch_image_annotations(self, record_id: str, page_number: int) -> list[dict]:
         """Retrieve saved annotations for one handwriting page."""
         response = self._request(
             "GET",

@@ -268,7 +268,7 @@ def test_transcribe_document_calls_backend(monkeypatch):
 
     assert captured["method"] == "POST"
     assert captured["path"] == "/documents/synthetic_BEAVER/transcribe"
-    assert captured["timeout"] == 180
+    assert captured["timeout"] == 240
     assert result["saved"] is True
 
 
