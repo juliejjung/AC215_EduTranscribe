@@ -72,7 +72,7 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     main_box=page.locator('[data-testid=stMain]').bounding_box()
                     header_box=page.locator('[data-testid=stHeader]').bounding_box()
                     assert main_box['y']>=header_box['y']+header_box['height']-1
-                    expect(page.get_by_text('Sort by',exact=True)).to_be_visible()
+                    expect(page.get_by_role('combobox',name='Sort by',exact=True)).to_have_count(0)
                     assert table.locator('tbody td.student').first.evaluate('e=>parseFloat(getComputedStyle(e).fontSize)')>=16
                     page.get_by_text('25 of 201 essays',exact=True).scroll_into_view_if_needed()
                     expect(table.locator('tbody tr')).to_have_count(50)
@@ -118,7 +118,7 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     page.evaluate('clearInterval(window.__fadeCheck)')
                     canvas=page.locator('canvas[aria-label="Handwriting page with numbered note pins"]')
                     expect(canvas).to_be_visible()
-                    assert canvas.evaluate('e => getComputedStyle(e).cursor') == 'default'
+                    assert canvas.evaluate('e => getComputedStyle(e).cursor') == 'pointer'
                     w,h=canvas.evaluate('(e)=>[e.width,e.height]');x,y=round(w*.27),round(h*.31)
                     def click_original(angle):
                         rx,ry={0:(x,y),90:(h-1-y,x),180:(w-1-x,h-1-y),270:(y,w-1-x)}[angle]
@@ -131,9 +131,14 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     dialog.get_by_role('textbox',name='Comment',exact=True).fill('Same original location')
                     dialog.get_by_role('button',name='Save note',exact=True).click()
                     expect(dialog).not_to_be_visible()
+                    expect(page.get_by_role('button',name='Edit comment 1',exact=True)).to_contain_text('Same original location')
                     for angle in (90,180,270):
                         page.get_by_role('button',name='Rotate clockwise',exact=True).click()
                         expect(canvas).to_have_attribute('width',str(h if angle in (90,270) else w))
+                        connection=canvas.evaluate("""e=>{const line=e.getRootNode().querySelector('.note-connectors line');return {x:Number(line.getAttribute('x1')),y:Number(line.getAttribute('y1')),scale:e.getBoundingClientRect().width/e.width};}""")
+                        px,py={90:(h-1-y,x),180:(w-1-x,h-1-y),270:(y,w-1-x)}[angle]
+                        assert abs(connection['x']-px*connection['scale'])<2
+                        assert abs(connection['y']-py*connection['scale'])<2
                         click_original(angle)
                         note=page.get_by_role('dialog',name='Handwriting note',exact=True)
                         expect(note).to_be_visible()
@@ -159,22 +164,25 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     page.wait_for_timeout(1000)
                     expect(row).to_be_in_viewport()
                     assert abs(row.bounding_box()['y']-before)<12
-                    page.get_by_role('combobox',name='Sort by',exact=True).click()
-                    page.keyboard.press('ArrowDown')
-                    page.keyboard.press('Enter')
+                    status_filter=page.get_by_role('combobox',name='Review status',exact=True)
+                    status_filter.fill('Not reviewed')
+                    status_filter.press('ArrowDown')
+                    status_filter.press('Enter')
+                    status_filter.press('Escape')
                     next_essay=page.get_by_role('button',name='Open Student 900140, Beaver',exact=True)
                     if not next_essay.count():
                         page.get_by_role('button',name='Load more',exact=True).click()
                     next_essay.click()
-                    page.get_by_role('textbox',name='Teacher notes (optional)',exact=True).fill('Review moves this row to the end')
+                    page.get_by_role('textbox',name='Teacher notes (optional)',exact=True).fill('Reviewed row leaves the active filter')
                     page.get_by_role('button',name='Save review',exact=True).click()
                     expect(page.get_by_text('Saved',exact=True)).to_be_visible()
                     page.get_by_role('button',name='← Back to Writing Workspace',exact=True).click()
-                    moved=table.locator('tr[data-record-id="900140_BEAVER"]')
+                    moved=table.locator('tr[data-record-id="900141_BEAVER"]')
                     expect(moved).to_be_visible()
                     page.wait_for_timeout(900)
                     expect(moved).to_be_in_viewport()
-                    assert table.locator('tbody tr').count()>50
+                    assert table.locator('tr[data-record-id="900140_BEAVER"]').count()==0
+                    assert table.locator('tbody tr').count()>=40
                     page.get_by_role('textbox',name='Search',exact=True).fill('900999')
                     page.get_by_role('textbox',name='Search',exact=True).press('Enter')
                     expect(table.locator('tbody tr')).to_have_count(1)

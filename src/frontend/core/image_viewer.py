@@ -15,11 +15,11 @@ _viewer = components.component(
 )
 
 
-def image_viewer(image, key):
+def image_viewer(image, key, annotations=None, can_undo=False, pending=False, filename="handwriting-page.png", focus=None):
     namespace = st.session_state.setdefault("image_view_namespace", uuid.uuid4().hex)
     out = BytesIO()
     image.save(out, format='PNG')
     return _viewer(
-        key=key, data={'view_id': f'{namespace}:{key}', 'src': 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode('ascii')},
+        key=key, data={'view_id': f'{namespace}:{key}', 'annotations': annotations or [], 'can_undo': can_undo, 'pending': pending, 'filename': filename, 'focus': focus, 'src': 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode('ascii')},
         on_click_change=lambda: None,
     ).click

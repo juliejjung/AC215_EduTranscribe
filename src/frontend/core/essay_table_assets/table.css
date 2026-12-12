@@ -2,14 +2,14 @@
 .essay-table-root {width:100%;min-width:0;}
 .table-scroll {width:100%;max-width:100%;overflow-x:auto;}
 .table-scroll:focus-visible {outline:2px solid #171717;outline-offset:2px;}
-table {width:100%;min-width:1024px;border-collapse:collapse;table-layout:fixed;text-align:left;}
+table {width:100%;min-width:1064px;border-collapse:collapse;table-layout:fixed;text-align:left;}
 th {background:#f7f7f7;font-size:14px;letter-spacing:.01em;color:#525252;font-weight:600;white-space:nowrap;}
 th,td {box-sizing:border-box;padding:13px 10px;border-bottom:1px solid #e5e5e5;vertical-align:middle;}
 td:not(.preview) {white-space:nowrap;}
 tr:hover td {background:#fafafa;}
 th.paper {width:52px;} th.student {width:108px;} th.task {width:100px;}
 th.pages {width:64px;} th.transcription {width:140px;} th.review {width:136px;}
-th.priority {width:136px;} th.action {width:88px;}
+th.priority {width:136px;} th.action {width:128px;}
 td.priority-high {font-weight:750;text-decoration:underline;text-underline-offset:3px;}
 td.student {font-weight:650;font-variant-numeric:tabular-nums;}
 th.preview {overflow:hidden;text-overflow:ellipsis;}
@@ -23,15 +23,19 @@ button:disabled {color:#737373;cursor:wait;}
 .list-end {color:#737373;font-size:14px;padding:16px 0;display:flex;align-items:center;gap:12px;}
 .load-more {font-size:14px;padding:6px 10px;}
 @media(max-width:1100px) {
- table {min-width:832px;}
+ table {min-width:868px;}
  th,td {padding:10px 7px;}
  th.preview,td.preview,th.paper,td.paper {display:none;}
  th.student {width:104px;}th.task {width:92px;}th.pages {width:60px;}
- th.transcription {width:136px;}th.review,th.priority {width:128px;}th.action {width:84px;}
+ th.transcription {width:136px;}th.review,th.priority {width:128px;}th.action {width:120px;}
 }
 @media(max-width:750px) {
- table {min-width:536px;}
+ table {min-width:560px;}
  th.pages,td.pages,th.transcription,td.transcription {display:none;}
  th,td {font-size:14px;}
+ th.action {width:108px;}
  button {padding:7px 10px;}
 }
+
+td.action button {box-sizing:border-box;width:100%;max-width:100%;}
+button[aria-busy="true"] {background:#171717;color:#fff;border-color:#171717;}

@@ -357,7 +357,7 @@ def test_table_passes_compact_metadata_and_initial_render_limit(monkeypatch):
     data = json.loads(at.get("bidi_component")[0].proto.json)
     assert len(data["rows"]) == 100
     assert data["initial_visible"] == 25
-    assert [w.label for w in at.selectbox] == ["Sort by"]
+    assert not at.selectbox
     assert not at.metric
     assert not any("ai_interpretation" in row for row in data["rows"])
 

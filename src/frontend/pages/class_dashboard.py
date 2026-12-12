@@ -8,13 +8,14 @@ from core.api_client import APIClientError
 from core.display import INSTRUMENT_LABELS, REVIEW_STATUS_LABELS, matches_search
 from core.essay_table import essay_table, table_rows
 from core.navigation import REVIEW_PAGE, UPLOAD_PAGE
-from core.review_priority import HIGH, STANDARD, UNSCORED, LABELS, assess, prioritize
+from core.review_priority import HIGH, STANDARD, UNSCORED, LABELS, assess
 
 client = st.session_state.client
 priority_enabled = True
 heading, add = st.columns([4, 1], vertical_alignment="center")
 with heading:
-    st.title("Writing Workspace")
+    with st.container(key="workspace_title"):
+        st.title("Writing Workspace")
 with add:
     if st.button("＋ Add scan", key="add_scan", type="primary", width="stretch"):
         st.switch_page(UPLOAD_PAGE)
@@ -85,16 +86,8 @@ filtered = [s for s in submissions if matches_search(s, search)
             and (not selected_review_statuses or s.review_status in selected_review_statuses)
             and (not selected_priorities or assess(s).label in selected_priorities)]
 
-summary, clear, refresh, sort = st.columns([4, 1, 1, 2], vertical_alignment="center")
-order = sort.selectbox(
-    "Sort by", ["Student ID", "Review priority"],
-    **filter_state("dashboard_sort", "saved_dashboard_sort", "Student ID"),
-    format_func=lambda value: "Priority first" if value == "Review priority" else value,
-)
-if order == "Review priority":
-    filtered = prioritize(filtered)
-else:
-    filtered = sorted(filtered, key=lambda s: (s.student_id, s.instrument, s.record_id))
+filtered = sorted(filtered, key=lambda s: (s.student_id, s.instrument, s.record_id))
+summary, clear, refresh = st.columns([6, 1.2, 1], vertical_alignment="center")
 summary.markdown(f'<h2 class="results-title">Writing samples ({len(filtered)})</h2>', unsafe_allow_html=True)
 if search or selected_instruments or selected_review_statuses or selected_priorities:
     clear.button("Clear filters", key="clear_filters", on_click=clear_filters, width="stretch")

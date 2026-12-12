@@ -54,7 +54,7 @@ export default function(component) {
                         if (pending) return;
                         pending = true;
                         root.querySelectorAll('button').forEach(b => b.disabled=true);
-                        button.textContent='Opening…';
+                        button.textContent='Opening…';button.setAttribute('aria-busy','true');
                         setTriggerValue('open',{record_id:row.record_id,visible,index:rows.indexOf(row),neighbors:rows.slice(rows.indexOf(row)+1,rows.indexOf(row)+4).concat(rows.slice(Math.max(0,rows.indexOf(row)-3),rows.indexOf(row)).reverse()).map(r=>r.record_id),offset:tr.getBoundingClientRect().top,scroll:getScroller().scrollTop});
                     };
                     td.append(button);
