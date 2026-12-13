@@ -15,12 +15,26 @@ from scans import STUDENT_ID, blank_scan, labeled_scan
 STEP_TIMEOUT = 60_000
 
 
+
 @pytest.fixture()
 def app(page: Page, frontend_url) -> Page:
     page.set_default_timeout(STEP_TIMEOUT)
     page.goto(frontend_url)
-    expect(page.get_by_text("Writing Workspace").first).to_be_visible()
+
+    # Navigate from the landing page to the Writing Workspace.
+    get_started = page.get_by_role(
+        "link", name=re.compile("Get Started")
+    )
+    expect(get_started).to_be_visible()
+    get_started.click()
+
+    # Wait until the Writing Workspace is loaded.
+    expect(
+        page.get_by_text("Writing Workspace").first
+    ).to_be_visible()
+
     return page
+
 
 
 def open_upload_page(page: Page) -> None:
