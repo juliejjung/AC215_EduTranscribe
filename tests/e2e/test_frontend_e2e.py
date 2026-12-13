@@ -15,16 +15,30 @@ from scans import STUDENT_ID, blank_scan, labeled_scan
 STEP_TIMEOUT = 60_000
 
 
+
 @pytest.fixture()
 def app(page: Page, frontend_url) -> Page:
     page.set_default_timeout(STEP_TIMEOUT)
     page.goto(frontend_url)
-    expect(page.get_by_text("Class Dashboard").first).to_be_visible()
+
+    # Navigate from the landing page to the Writing Workspace.
+    get_started = page.get_by_role(
+        "link", name=re.compile("Get Started")
+    )
+    expect(get_started).to_be_visible()
+    get_started.click()
+
+    # Wait until the Writing Workspace is loaded.
+    expect(
+        page.get_by_text("Writing Workspace").first
+    ).to_be_visible()
+
     return page
 
 
+
 def open_upload_page(page: Page) -> None:
-    page.get_by_role("link", name="Upload Scan").click()
+    page.get_by_role("button", name="＋ Add scan", exact=True).click()
     expect(page.get_by_role("heading", name=re.compile("Upload Scan"))).to_be_visible()
 
 
@@ -41,9 +55,13 @@ def fill_upload_form(page: Page, filename: str, content: bytes, mime: str) -> No
     )
 
 
-def test_pages_load_in_the_sidebar(app: Page):
-    for name in ("Class Dashboard", "Writing Review", "Upload Scan"):
-        expect(app.get_by_role("link", name=name)).to_be_visible()
+def test_dashboard_has_no_sidebar_and_prominent_upload(app: Page):
+    sidebar = app.locator('[data-testid="stSidebar"]')
+    expect(sidebar).not_to_be_visible()
+    expect(app.locator('[data-testid="stSidebarCollapsedControl"]')).not_to_be_visible()
+    expect(app.get_by_role("button", name="＋ Add scan", exact=True)).to_be_visible()
+    expect(app.locator('[data-testid="stMetric"]')).to_have_count(0)
+    expect(app.get_by_role("checkbox")).to_have_count(0)
 
 
 def test_upload_a_scan_then_transcribe_and_review_it(app: Page):
@@ -63,11 +81,20 @@ def test_upload_a_scan_then_transcribe_and_review_it(app: Page):
     app.get_by_role("button", name="Open in Writing Review").click()
     expect(app.get_by_role("heading", name=re.compile("Writing Review|Student"))
            .first).to_be_visible()
-    app.get_by_role("button", name=re.compile("^Run OCR")).click()
+    app.get_by_role("button", name="Transcribe writing", exact=True).click()
 
     transcription = app.get_by_role("textbox", name="Transcription (what the student wrote)")
     expect(transcription).to_be_visible()
     expect(transcription).not_to_have_value("")
+
+    # Viewing changes must preserve the editor draft.
+    edited = transcription.input_value() + " draft review"
+    transcription.fill(edited)
+    transcription.press("Control+Enter")
+    app.get_by_role("button", name="View changes", exact=True).click()
+    expect(app.get_by_role("tab", name="Transcription", exact=True)).to_be_visible()
+    app.get_by_role("button", name="Close", exact=True).last.click()
+    expect(transcription).to_have_value(edited)
 
     # the teacher adds a note and saves the review
     notes = app.get_by_role("textbox", name="Teacher notes (optional)")

@@ -1,5 +1,6 @@
 """Upload one student's scan, check it, and save it for review."""
 
+import html
 import re
 
 import streamlit as st
@@ -7,7 +8,7 @@ import streamlit as st
 # local imports
 from core.api_client import APIClientError
 from core.display import INSTRUMENT_LABELS
-from core.navigation import REVIEW_PAGE
+from core.navigation import DASHBOARD_PAGE, REVIEW_PAGE
 
 # must match the backend's MAX_UPLOAD_BYTES
 MAX_UPLOAD_MB = 20
@@ -16,13 +17,10 @@ FILE_TYPES = ["pdf", "png", "jpg", "jpeg", "webp"]
 
 client = st.session_state.client
 
-st.title("⬆️ Upload Scan")
-st.caption(
-    "Upload one student's writing as a PDF or image. The scan is checked "
-    "for damaged, blank, duplicate, or low-resolution pages, and for a "
-    "student ID label that does not match. Then it is saved with the other "
-    "writing samples, where you can transcribe and review it."
-)
+if st.button("← Back to Writing Workspace", key="upload_back"):
+    st.switch_page(DASHBOARD_PAGE)
+
+st.title("Upload Scan")
 st.warning(
     "Only upload work approved for processing by the external AI provider."
 )
@@ -88,7 +86,10 @@ if st.session_state.get("upload_outcome_for") != current:
     st.session_state.pop("upload_outcome", None)
 
 
-CHECK_ICONS = {"passed": "✅", "failed": "❌", "warning": "⚠️", "skipped": "➖"}
+CHECK_ICONS = {"passed": "Ready", "failed": "Needs attention", "warning": "Please check", "skipped": "Not checked"}
+
+# pill colour for each check status, using the theme's badge tones
+CHECK_TONES = {"passed": "done", "failed": "retry", "warning": "attention", "skipped": "neutral"}
 
 
 def show_checklist(checks: list[dict]) -> None:
@@ -99,16 +100,21 @@ def show_checklist(checks: list[dict]) -> None:
     lines = []
 
     for check in checks:
-        icon = CHECK_ICONS.get(check.get("status"), "•")
-        line = f"{icon} **{check.get('label', check.get('name', ''))}**"
+        status = check.get("status")
+        label = html.escape(str(check.get("label", check.get("name", ""))))
+        pill = (
+            f'<span class="workspace-badge workspace-badge--{CHECK_TONES.get(status, "neutral")}">'
+            f'{CHECK_ICONS.get(status, "Not checked")}</span>'
+        )
+        line = f"{pill} **{label}**"
 
         if check.get("detail"):
-            line += f" — {check['detail']}"
+            line += f" — {html.escape(str(check['detail']))}"
 
-        lines.append(f"- {line}")
+        lines.append(line)
 
     with st.container(border=True):
-        st.markdown("**Checks**\n\n" + "\n".join(lines))
+        st.markdown("**Checks**\n\n" + "\n\n".join(lines), unsafe_allow_html=True)
 
 
 def send(force: bool) -> bool:
