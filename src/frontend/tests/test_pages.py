@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 
 # local imports
 from core.api_client import APIClientError
-from core.navigation import REVIEW_PAGE
+from core.navigation import DASHBOARD_PAGE, REVIEW_PAGE
 
 APP_PATH = str(Path(__file__).resolve().parent.parent / "app.py")
 
@@ -18,7 +18,7 @@ SECOND_RECORD = "900001_TEWL"
 LAST_RECORD = "900005_WIAT"
 
 
-# Start the app (Writing Workspace) with mock mode
+# Start the app with mock mode (Landing Page is the default page)
 def run_app(monkeypatch) -> AppTest:
     monkeypatch.delenv("API_BASE_URL", raising=False)
     at = AppTest.from_file(APP_PATH, default_timeout=30)
@@ -26,7 +26,15 @@ def run_app(monkeypatch) -> AppTest:
     return at
 
 
-# Open the Writing Review page for one record, as a dashboard row click does
+# Open the Writing Workspace explicitly
+def run_dashboard(monkeypatch) -> AppTest:
+    at = run_app(monkeypatch)
+    at.switch_page(DASHBOARD_PAGE)
+    at.run()
+    return at
+
+
+# Open the Writing Review page for one record
 def open_review(at: AppTest, record_id: str) -> AppTest:
     at.session_state["selected_record_id"] = record_id
     at.switch_page(REVIEW_PAGE)
@@ -40,15 +48,35 @@ def dashboard_table(at: AppTest):
     if not elements:
         return pd.DataFrame(columns=["Student ID", "Transcription preview"])
     rows = json.loads(elements[0].proto.json)["rows"]
-    return pd.DataFrame([{"Student ID": row["student"], "Transcription preview": row["preview"]} for row in rows])
+    return pd.DataFrame([
+        {
+            "Student ID": row["student"],
+            "Transcription preview": row["preview"]
+        }
+        for row in rows
+    ])
+
+
+# ---------- Landing Page ----------
+
+
+# Test that the app opens on the Landing Page
+def test_app_opens_on_landing_page(monkeypatch):
+    at = run_app(monkeypatch)
+
+    assert not at.exception
+    assert not any(
+        title.value == "Writing Workspace"
+        for title in at.title
+    )
 
 
 # ---------- Writing Workspace ----------
 
 
-# Test that the app opens on the Writing Workspace
-def test_app_opens_on_dashboard(monkeypatch):
-    at = run_app(monkeypatch)
+# Test that the Writing Workspace loads correctly
+def test_dashboard_loads(monkeypatch):
+    at = run_dashboard(monkeypatch)
 
     assert not at.exception
     assert at.title[0].value == "Writing Workspace"
@@ -57,7 +85,7 @@ def test_app_opens_on_dashboard(monkeypatch):
 
 # Test searching by student ID
 def test_search_by_student_id(monkeypatch):
-    at = run_app(monkeypatch)
+    at = run_dashboard(monkeypatch)
     at.text_input(key="search").set_value("900002").run()
 
     assert set(dashboard_table(at)["Student ID"]) == {"900002"}
@@ -66,7 +94,7 @@ def test_search_by_student_id(monkeypatch):
 
 # Test searching by AI transcription text (case-insensitive)
 def test_search_by_transcription(monkeypatch):
-    at = run_app(monkeypatch)
+    at = run_dashboard(monkeypatch)
     at.text_input(key="search").set_value("SNOMAN").run()
 
     assert list(dashboard_table(at)["Student ID"]) == ["900005"]
@@ -74,7 +102,7 @@ def test_search_by_transcription(monkeypatch):
 
 # Test the message shown when nothing matches the search
 def test_search_no_results(monkeypatch):
-    at = run_app(monkeypatch)
+    at = run_dashboard(monkeypatch)
     at.text_input(key="search").set_value("zzz").run()
 
     assert not at.exception
@@ -84,25 +112,28 @@ def test_search_no_results(monkeypatch):
 
 # Test that the table shows short transcription previews
 def test_transcription_preview(monkeypatch):
-    table = dashboard_table(run_app(monkeypatch))
+    table = dashboard_table(run_dashboard(monkeypatch))
     previews = table.set_index("Student ID")["Transcription preview"]
 
     assert all(len(text) <= 91 for text in table["Transcription preview"])
-    assert any(text.startswith("my favrit game") for text in previews["900002"])
+    assert any(
+        text.startswith("my favrit game")
+        for text in previews["900002"]
+    )
     assert "—" in table["Transcription preview"].values
 
 
-# Test that every row has a handwriting thumbnail image
-
+# Test that thumbnails are disabled for dashboard performance
 def test_thumbnails_disabled_for_dashboard_performance(monkeypatch):
-    table = dashboard_table(run_app(monkeypatch))
+    table = dashboard_table(run_dashboard(monkeypatch))
 
     assert not table.empty
     assert "Handwriting" not in table.columns
 
 
 def test_dashboard_has_no_sidebar_navigation(monkeypatch):
-    at = run_app(monkeypatch)
+    at = run_dashboard(monkeypatch)
+
     assert not at.exception
     assert not at.sidebar.get("page_link")
 
@@ -337,11 +368,18 @@ def test_dialog_save_failure_stays_on_sample(monkeypatch):
     assert any("Review was not saved" in e.value for e in at.error)
 
 
+# ---------- Dashboard Component ----------
+
+
 def test_open_essay_button_opens_exact_record_and_preserves_queue(monkeypatch):
-    at = run_app(monkeypatch)
+    at = run_dashboard(monkeypatch)
     assert not at.dataframe
-    at.session_state["essay_table"] = {"open": {"record_id": "900002_WIAT", "visible": 25}}
+
+    at.session_state["essay_table"] = {
+        "open": {"record_id": "900002_WIAT", "visible": 25}
+    }
     at.run()
+
     assert not at.exception
     assert at.title[0].value == "Student 900002 · WIAT"
     assert at.session_state["selected_record_id"] == "900002_WIAT"
@@ -350,11 +388,23 @@ def test_open_essay_button_opens_exact_record_and_preserves_queue(monkeypatch):
 
 def test_table_passes_compact_metadata_and_initial_render_limit(monkeypatch):
     from core.mock_client import MockClient
+
     sample = MockClient().list_submissions()[0]
-    rows = [sample.model_copy(update={"record_id": f"{900100+i}_BEAVER", "student_id": str(900100+i)}) for i in range(100)]
+    rows = [
+        sample.model_copy(
+            update={
+                "record_id": f"{900100+i}_BEAVER",
+                "student_id": str(900100+i),
+            }
+        )
+        for i in range(100)
+    ]
+
     monkeypatch.setattr(MockClient, "list_submissions", lambda self: rows)
-    at = run_app(monkeypatch)
+
+    at = run_dashboard(monkeypatch)
     data = json.loads(at.get("bidi_component")[0].proto.json)
+
     assert len(data["rows"]) == 100
     assert data["initial_visible"] == 25
     assert not at.selectbox
@@ -364,18 +414,26 @@ def test_table_passes_compact_metadata_and_initial_render_limit(monkeypatch):
 
 def test_review_status_counts_and_no_duplicate_queue(monkeypatch):
     from core.schemas import ReviewStatus
-    at = run_app(monkeypatch)
+
+    at = run_dashboard(monkeypatch)
     statuses = at.multiselect(key="dashboard_statuses")
+
     assert "Not reviewed (6)" in statuses.options
     assert "Approved (1)" in statuses.options
     assert not at.segmented_control
+
     statuses.set_value([ReviewStatus.APPROVED]).run()
     assert len(dashboard_table(at)) == 1
 
 
 def test_component_cannot_open_record_outside_filtered_list(monkeypatch):
-    at = run_app(monkeypatch)
+    at = run_dashboard(monkeypatch)
+
     at.text_input(key="search").set_value("900001").run()
-    at.session_state["essay_table"] = {"open": {"record_id": "900002_WIAT", "visible": 25}}
+
+    at.session_state["essay_table"] = {
+        "open": {"record_id": "900002_WIAT", "visible": 25}
+    }
     at.run()
+
     assert at.title[0].value == "Writing Workspace"

@@ -1,6 +1,7 @@
+
 """Review is the only editor; changes are an optional read-only inspection."""
 from core.text_comparison import change_hunks
-from test_pages import run_app, open_review, FIRST_RECORD
+from test_pages import run_app, run_dashboard, open_review, FIRST_RECORD
 
 
 def test_comments_and_flag_do_not_create_text_changes(monkeypatch):
@@ -40,7 +41,7 @@ def test_changed_passages_bound_context_and_skip_unchanged_text():
 def test_priority_is_visible_without_frontend_feature_flag(monkeypatch):
     import json
     monkeypatch.delenv('ENABLE_PRIORITY_REVIEW', raising=False)
-    at = run_app(monkeypatch)
+    at = run_dashboard(monkeypatch)
     assert at.multiselect(key='dashboard_priorities')
     rows = json.loads(at.get('bidi_component')[0].proto.json)['rows']
     assert all(row['priority'] == 'Not assessed' for row in rows)

@@ -1,3 +1,4 @@
+
 """Behavioral regressions for classroom polish and session-scoped reads."""
 from unittest.mock import Mock
 
@@ -6,7 +7,7 @@ from PIL import Image
 
 from core.read_cache import SessionReadCache
 from core.theme import note_crop, paper_placeholder
-from test_pages import run_app, open_review, dashboard_table
+from test_pages import run_app, run_dashboard, open_review, dashboard_table
 
 
 def test_read_cache_bounds_memory_and_does_not_cache_failures(monkeypatch):
@@ -52,7 +53,7 @@ def test_paper_preview_is_local_and_dashboard_never_downloads_images(monkeypatch
 
 
 def test_dashboard_filters_survive_review_navigation(monkeypatch):
-    at = run_app(monkeypatch)
+    at = run_dashboard(monkeypatch)
     at.text_input(key="search").set_value("900002").run()
     at = open_review(at, "900002_WIAT")
     at.button(key="back").click().run()
@@ -64,9 +65,11 @@ def test_only_selected_handwriting_page_is_fetched(monkeypatch):
     from core.mock_client import MockClient
     original = MockClient.get_page_image
     calls = []
+
     def get_page(self, rid, page):
         calls.append(page)
         return original(self, rid, page)
+
     monkeypatch.setattr(MockClient, "get_page_image", get_page)
     at = open_review(run_app(monkeypatch), "900002_WIAT")
     assert calls == [1]
@@ -77,11 +80,13 @@ def test_only_selected_handwriting_page_is_fetched(monkeypatch):
 def test_images_reused_but_reloaded_after_a_write(monkeypatch):
     import requests
     from core.api_client import HttpClient
+
     response = Mock(spec=requests.Response)
     response.status_code = 200
     response.content = b"synthetic image"
     request = Mock(return_value=response)
     monkeypatch.setattr("core.api_client.requests.request", request)
+
     client = HttpClient("http://backend")
     assert client.get_page_image("a", 1) == b"synthetic image"
     client.get_page_image("a", 1)

@@ -1,10 +1,16 @@
 import streamlit as st
+from pathlib import Path
 
-# local imports
+# Local imports
 from core.api_client import get_client
 from core.theme import BRAND_ASSETS, apply_theme
-from core.navigation import DASHBOARD_PAGE, REVIEW_PAGE, UPLOAD_PAGE
+from core.navigation import (
+    DASHBOARD_PAGE,
+    REVIEW_PAGE,
+    UPLOAD_PAGE,
+)
 
+# Page configuration
 st.set_page_config(
     page_title="EduTranscribe",
     page_icon=str(BRAND_ASSETS / "logo_mark.png"),
@@ -12,19 +18,43 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# brand lockup in the top bar
-st.logo(str(BRAND_ASSETS / "logo_header.png"), size="large")
+# Brand lockup in the top bar
+LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo_header.png"
 
+if LOGO_PATH.exists():
+    st.logo(str(LOGO_PATH), size="large")
+else:
+    st.warning(f"Logo not found: {LOGO_PATH}")
+
+# Apply existing application theme
 apply_theme()
-# create one client per browser session so mock reviews persist across pages
+
+# Create one client per browser session
+# This allows mock reviews to persist across pages.
 if "client" not in st.session_state:
     st.session_state.client = get_client()
+
+
+# --------------------------------------------------
+# Landing Page
+# --------------------------------------------------
+
+landing_page = st.Page(
+    "landing_page.py",
+    title="Overview",
+    default=True,
+)
+
+
+# --------------------------------------------------
+# Existing Application Pages
+# --------------------------------------------------
 
 dashboard_page = st.Page(
     DASHBOARD_PAGE,
     title="Writing Workspace",
-    default=True,
 )
+
 review_page = st.Page(
     REVIEW_PAGE,
     title="Writing Review",
@@ -40,9 +70,22 @@ processed_page = st.Page(
     title="Processed Documents",
 )
 
-# Register routes without a sidebar; dashboard actions open the other pages.
+
+# --------------------------------------------------
+# Navigation
+# --------------------------------------------------
+
+# Landing Page is the default entry point.
+# Existing application pages remain available.
+# Dashboard actions continue to navigate between pages.
 page = st.navigation(
-    [dashboard_page, review_page, upload_page, processed_page],
+    [
+        landing_page,
+        dashboard_page,
+        review_page,
+        upload_page,
+        processed_page,
+    ],
     position="hidden",
 )
 
