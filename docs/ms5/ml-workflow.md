@@ -49,5 +49,4 @@ A real successful Actions run with `deployment.json.success=true`, source SHA,
 model/input hashes, image digests and both runtime verification results is
 required before marking automatic deployment complete. See
 [ML evidence](../final-evidence/ml/README.md). Local tests, gate acceptance and
-a workflow file are not cloud deployment evidence. Real credentials/IAM/RBAC
-setup and the successful run are still required.
+a workflow file are not cloud deployment evidence. The real setup and promotion succeeded in [run 49629417998](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49629417998) on main `7eb73ee`; both container runtime hashes/scores were verified. The archived run was initiated by manual dispatch. New-data/code triggers are configured separately as documented.
