@@ -1,0 +1,57 @@
+{
+  "source": {
+    "repository": "juliejjung/AC215_EduTranscribe",
+    "audited_base": "30a3e06a148dee9ac6107babd34f4a61d21e90f3",
+    "ci_head": "7246f632e338cf362cceb03d9b09a9a00d1c77a2",
+    "ci_run_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49162450398",
+    "note": "PR #21 CI evidence is not a final-main-merge CI result."
+  },
+  "suites": {
+    "backend": {
+      "passed": 95,
+      "skipped": 0,
+      "job_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49162450398/job/151234270313",
+      "excerpts": [
+        "2026-12-13T20:53:35.7360150Z ##[group]Run uv run --frozen --group dev python -m pytest \\",
+        "2026-12-13T20:53:35.7360507Z \u001b[36;1muv run --frozen --group dev python -m pytest \\\u001b[0m",
+        "2026-12-13T20:53:52.2906684Z TOTAL                     1112    174    84%",
+        "2026-12-13T20:53:52.2907562Z 95 passed, 43 warnings in 14.56s"
+      ]
+    },
+    "frontend": {
+      "passed": 96,
+      "skipped": 0,
+      "job_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49162450398/job/151234270324",
+      "excerpts": [
+        "2026-12-13T20:53:28.9499632Z ##[group]Run uv run --frozen --group dev python -m pytest -q",
+        "2026-12-13T20:53:28.9500213Z \u001b[36;1muv run --frozen --group dev python -m pytest -q\u001b[0m",
+        "2026-12-13T20:53:43.9956265Z 96 passed in 12.67s"
+      ]
+    },
+    "ocr": {
+      "passed": 58,
+      "skipped": 0,
+      "job_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49162450398/job/151234270094",
+      "excerpts": [
+        "2026-12-13T20:53:29.3051043Z ##[group]Run uv run --frozen --package ocr-agent \\",
+        "2026-12-13T20:53:29.3051585Z \u001b[36;1muv run --frozen --package ocr-agent \\\u001b[0m",
+        "2026-12-13T20:53:32.3513470Z 58 passed in 1.43s"
+      ]
+    },
+    "data": {
+      "passed": 150,
+      "skipped": 17,
+      "job_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49162450398/job/151234270321",
+      "excerpts": [
+        "2026-12-13T20:53:28.9412899Z ##[group]Run uv run --frozen --package data-processor \\",
+        "2026-12-13T20:53:28.9413391Z \u001b[36;1muv run --frozen --package data-processor \\\u001b[0m",
+        "2026-12-13T20:53:34.9200531Z 150 passed, 17 skipped in 3.59s"
+      ]
+    }
+  },
+  "coverage": {
+    "covered_lines": 938,
+    "total_lines": 1112,
+    "percent": 84.35251798561151
+  }
+}
