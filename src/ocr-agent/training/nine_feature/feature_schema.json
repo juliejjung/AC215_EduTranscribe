@@ -1,0 +1,33 @@
+{
+  "old_features": [
+    "page_count",
+    "ocr_character_count",
+    "uncertain_span_count",
+    "ocr_needs_review"
+  ],
+  "new_features": [
+    "page_count",
+    "ocr_character_count",
+    "uncertain_span_count",
+    "ocr_needs_review",
+    "ocr_word_count",
+    "uncertainty_per_100_characters",
+    "unclear_marker_count",
+    "adult_character_count",
+    "adult_to_verbatim_length_ratio"
+  ],
+  "forbidden_features": [
+    "record_id",
+    "student_id",
+    "cohort",
+    "instrument",
+    "split",
+    "reference_cer_no_spaces",
+    "priority_review_label",
+    "label_10pct",
+    "label_20pct",
+    "teacher edits",
+    "teacher notes"
+  ],
+  "label_cutoff": 0.15
+}
