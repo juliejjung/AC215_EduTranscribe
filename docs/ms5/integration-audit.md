@@ -4,8 +4,10 @@ Baseline requested by the team: **milestone4**, `755f962cf30a2d39a7839724640589b
 which is the same snapshot as `integration/full-pipeline`. The candidate extends that baseline with subsequent updates.
 
 **All 22 PR head commits and all 28 remote branch heads in this snapshot are ancestors of the release candidate.**
-This is a recorded-source audit, not a promise about commits pushed after the snapshot. Fetch/check again immediately before final merge.
-Merge the release PR with **Create a merge commit** so the source history remains traceable; squashing/rebasing would discard this ancestry proof.
+This is a recorded-source audit, not a promise about commits pushed after the snapshot.
+PR #23 subsequently merged with a merge commit at `aeba17f`; the source-inclusion
+job passed in [main push run 49588533999](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999).
+PR states and branch heads in the tables below retain their values at audit time.
 
 ## Integration choices
 

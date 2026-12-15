@@ -27,7 +27,6 @@ src/ocr-agent/samples/
 src/ocr-agent/outputs/
 
 # DVC files
-.env
 .dvc/cache/
 .dvc/config.local
 

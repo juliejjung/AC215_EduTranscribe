@@ -1,0 +1,70 @@
+{
+  "repository": "juliejjung/AC215_EduTranscribe",
+  "pull_request": 23,
+  "commit": "aeba17f49498f4891b24df8c3e8d310103b7f9ba",
+  "branch": "main",
+  "event": "push",
+  "run_id": 49588533999,
+  "run_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999",
+  "conclusion": "success",
+  "created_at": "2026-12-15T16:23:20Z",
+  "updated_at": "2026-12-15T16:25:07Z",
+  "jobs": [
+    {
+      "name": "Data processor tests",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699103856"
+    },
+    {
+      "name": "End-to-end tests",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104323"
+    },
+    {
+      "name": "Lint and file checks",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104329"
+    },
+    {
+      "name": "Docker Compose validation",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104384"
+    },
+    {
+      "name": "Backend tests and coverage",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104388"
+    },
+    {
+      "name": "Frontend tests",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104496"
+    },
+    {
+      "name": "PostgreSQL migration integration (test database)",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104515"
+    },
+    {
+      "name": "OCR agent tests",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104521"
+    },
+    {
+      "name": "Synthetic workspace and handwriting browser regressions",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104575"
+    },
+    {
+      "name": "HTTP API integration (synthetic, mock OCR)",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104625"
+    },
+    {
+      "name": "Release PR and branch source inclusion",
+      "conclusion": "success",
+      "html_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999/job/152699104628"
+    }
+  ],
+  "scope": "Verified GitHub run metadata. Numeric local test counts and coverage retain their own provenance; no Cloud SQL/GKE/ML execution is inferred."
+}
