@@ -12,6 +12,8 @@ spec:
     metadata:
       labels:
         app: ac215-backend
+      annotations:
+        gke-gcsfuse/volumes: 'true'
     spec:
       containers:
       - args:
