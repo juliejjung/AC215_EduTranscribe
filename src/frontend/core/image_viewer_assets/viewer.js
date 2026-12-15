@@ -22,6 +22,7 @@ export default function({data,parentElement,setTriggerValue}) {
     const commentNumbers=new Map(annotations.filter(a=>a.kind==='comment').map((a,i)=>[a.annotation_id,i+1]));
     const hint=document.createElement('p');hint.className='hint';hint.setAttribute('aria-live','polite');
     const label=document.createElement('span');label.className='zoom-label';label.setAttribute('aria-live','polite');
+    const touchPoints=new Map();let touchView=null,safariView=null;
     const image=new Image();let alive=true,frame=0,drag=null,busy=!!data.pending,scale=1,paletteOpen=false;
     const paths={move:'M8 11V5a2 2 0 0 1 4 0v6M12 9a2 2 0 0 1 4 0v3M16 10a2 2 0 0 1 4 0v5c0 4-2 6-6 6h-2c-2 0-4-1-5-3L3 12a2 2 0 0 1 3-2l2 2',comment:'M4 4h16v12H9l-5 4zM8 8h8M8 12h5',pen:'m4 16 11-11 4 4L8 20H4zM13 7l4 4',box:'M4 4h16v16H4z',sticker:'m12 3 3 6 6 1-4 5 1 6-6-3-6 3 1-6-4-5 6-1z',erase:'m4 14 9-10 7 7-9 10H9zM9 21h12M8 10l7 7'};
     function icon(name) {const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[name]);svg.append(path);return svg;}
@@ -62,8 +63,8 @@ export default function({data,parentElement,setTriggerValue}) {
     function setTool() {
         for(const b of toolButtons)b.setAttribute('aria-pressed',String(b.dataset.tool===view.tool));
         for(const b of stickerButtons)b.setAttribute('aria-pressed',String(b.textContent===view.sticker));
-        palette.hidden=view.tool!=='sticker' || !paletteOpen;canvas.dataset.tool=view.tool;
-        const messages={move:'Drag to move a zoomed page. Use + or − to zoom.',comment:'Click the writing to add a comment. Saved comments stay beside their marked location; click one to edit.',pen:'Drag to draw a mark. Marks save when you release.',box:'Drag around the writing to add a box. Marks save when you release.',sticker:`Click the writing to place ${view.sticker}. Stickers save immediately.`,erase:'Click a saved mark to erase it. Undo erase restores the last one.'};
+        palette.hidden=view.tool!=='sticker' || !paletteOpen;canvas.dataset.tool=view.tool;viewport.dataset.tool=view.tool;
+        const messages={move:'Drag to move. Pinch or Ctrl/⌘ + scroll to zoom.',comment:'Click the writing to add a comment. Saved comments stay beside their marked location; click one to edit.',pen:'Drag to draw a mark. Marks save when you release.',box:'Drag around the writing to add a box. Marks save when you release.',sticker:`Click the writing to place ${view.sticker}. Stickers save immediately.`,erase:'Click a saved mark to erase it. Undo erase restores the last one.'};
         hint.textContent=messages[view.tool];
     }
     function emit(value) {
@@ -74,7 +75,99 @@ export default function({data,parentElement,setTriggerValue}) {
         hint.textContent='Saving…';
         setTriggerValue('click',{...value,event_id:crypto.randomUUID()});
     }
-    function zoom(value) {if(busy)return;view.zoom=Math.max(1,Math.min(4,value));render();}
+    function zoom(value,anchor=null) {
+        if(busy || !image.naturalWidth)return;
+        view.zoom=Math.max(1,Math.min(4,value));render(anchor);
+    }
+    function anchorAt(clientX,clientY) {
+        const r=canvas.getBoundingClientRect();
+        return {u:(clientX-r.left)/r.width,v:(clientY-r.top)/r.height,clientX,clientY};
+    }
+    function keepAnchor(anchor) {
+        const r=canvas.getBoundingClientRect();
+        viewport.scrollLeft+=r.left+anchor.u*r.width-anchor.clientX;
+        viewport.scrollTop+=r.top+anchor.v*r.height-anchor.clientY;
+        view.left=viewport.scrollLeft;view.top=viewport.scrollTop;
+    }
+    function onWheel(e) {
+        if(busy || view.tool!=='move' || !(e.ctrlKey || e.metaKey) || !image.naturalWidth)return;
+        e.preventDefault();e.stopPropagation();
+        const unit=e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1;
+        const delta=Math.max(-100,Math.min(100,e.deltaY*unit));
+        zoom(view.zoom*Math.exp(-delta*.006),anchorAt(e.clientX,e.clientY));
+    }
+    function touchCenter() {
+        const points=[...touchPoints.values()];
+        if(points.length<2)return null;
+        const [a,b]=points;
+        return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.hypot(a.x-b.x,a.y-b.y)};
+    }
+    function beginTouchView() {
+        const center=touchCenter();
+        if(center)touchView={zoom:view.zoom,distance:Math.max(1,center.distance),anchor:anchorAt(center.x,center.y)};
+        else {
+            const point=[...touchPoints.values()][0];
+            touchView=point?{x:point.x,y:point.y,left:viewport.scrollLeft,top:viewport.scrollTop}:null;
+        }
+    }
+    function onTouchDown(e) {
+        if(view.tool!=='move' || e.pointerType!=='touch' || busy || !image.naturalWidth)return;
+        // Touch navigation is consumed before annotation handlers see either finger.
+        e.preventDefault();e.stopPropagation();drag=null;
+        touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        viewport.setPointerCapture(e.pointerId);beginTouchView();
+    }
+    function onTouchMove(e) {
+        if(!touchPoints.has(e.pointerId))return;
+        e.preventDefault();e.stopPropagation();
+        touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        if(!touchView || busy)return;
+        canvas.classList.add('panning');
+        const center=touchCenter();
+        if(center && touchView.anchor) {
+            zoom(touchView.zoom*center.distance/touchView.distance,{...touchView.anchor,clientX:center.x,clientY:center.y});
+        } else if(!center && !touchView.anchor) {
+            viewport.scrollLeft=touchView.left-(e.clientX-touchView.x);
+            viewport.scrollTop=touchView.top-(e.clientY-touchView.y);
+            view.left=viewport.scrollLeft;view.top=viewport.scrollTop;
+        }
+    }
+    function onTouchEnd(e) {
+        if(!touchPoints.has(e.pointerId))return;
+        e.preventDefault();e.stopPropagation();
+        touchPoints.delete(e.pointerId);
+        if(viewport.hasPointerCapture(e.pointerId))viewport.releasePointerCapture(e.pointerId);
+        beginTouchView();if(!touchPoints.size)canvas.classList.remove('panning');
+    }
+    function gesturePoint(e) {
+        const r=viewport.getBoundingClientRect();
+        const inside=e.clientX>=r.left && e.clientX<=r.right && e.clientY>=r.top && e.clientY<=r.bottom;
+        return inside?{x:e.clientX,y:e.clientY}:{x:r.left+r.width/2,y:r.top+r.height/2};
+    }
+    function onGestureStart(e) {
+        if(view.tool!=='move' || busy || !image.naturalWidth)return;
+        e.preventDefault();e.stopPropagation();
+        if(touchPoints.size)return; // iOS pointer events already handle a screen pinch.
+        const p=gesturePoint(e);safariView={zoom:view.zoom,anchor:anchorAt(p.x,p.y)};
+    }
+    function onGestureChange(e) {
+        if(view.tool!=='move' || busy)return;
+        e.preventDefault();e.stopPropagation();
+        if(!safariView || touchPoints.size)return;
+        const p=gesturePoint(e);
+        if(Number.isFinite(e.scale) && e.scale>0)zoom(safariView.zoom*e.scale,{...safariView.anchor,clientX:p.x,clientY:p.y});
+    }
+    function onGestureEnd(e) {
+        if(view.tool==='move'){e.preventDefault();e.stopPropagation();}
+        safariView=null;
+    }
+    viewport.addEventListener('wheel',onWheel,{passive:false});
+    viewport.addEventListener('pointerdown',onTouchDown,{capture:true,passive:false});
+    viewport.addEventListener('pointermove',onTouchMove,{capture:true,passive:false});
+    for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(event,onTouchEnd,{capture:true,passive:false});
+    viewport.addEventListener('gesturestart',onGestureStart,{passive:false});
+    viewport.addEventListener('gesturechange',onGestureChange,{passive:false});
+    viewport.addEventListener('gestureend',onGestureEnd,{passive:false});
     function drawMarks(ctx) {
         ctx.lineJoin='round';ctx.lineCap='round';ctx.lineWidth=2.5/scale;ctx.strokeStyle='#303b43';
         for(let i=0;i<annotations.length;i++) {
@@ -162,7 +255,7 @@ export default function({data,parentElement,setTriggerValue}) {
         }
         ctx.restore();
     }
-    function render() {
+    function render(anchor=null) {
         if(!alive || !image.naturalWidth)return;
         const quarter=view.angle===90 || view.angle===270;
         const w=quarter?image.naturalHeight:image.naturalWidth,h=quarter?image.naturalWidth:image.naturalHeight;
@@ -170,6 +263,7 @@ export default function({data,parentElement,setTriggerValue}) {
         const fit=Math.min(Math.max(1,viewport.clientWidth-2)/w,Math.max(1,viewport.clientHeight-2)/h);
         canvas.style.width=`${Math.round(w*fit*view.zoom)}px`;canvas.style.height=`${Math.round(h*fit*view.zoom)}px`;sheet.style.width=canvas.style.width;sheet.style.height=canvas.style.height;scale=canvas.getBoundingClientRect().width/w;
         paint();renderNotes();label.textContent=`${Math.round(view.zoom*100)}%`;minus.disabled=view.zoom<=1 || busy;plus.disabled=view.zoom>=4 || busy;
+        if(anchor)keepAnchor(anchor);
         cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{viewport.scrollLeft=view.left;viewport.scrollTop=view.top;focusRequestedNote();});
     }
     function original(e) {
@@ -222,7 +316,12 @@ export default function({data,parentElement,setTriggerValue}) {
         }
     };
     canvas.onpointercancel=canvas.onlostpointercapture=()=>{drag=null;canvas.classList.remove('panning');paint();};
-    setTool();if(busy){for(const b of root.querySelectorAll('button'))b.disabled=true;hint.textContent='Use Retry mark or Discard mark below to continue.';}image.onload=render;image.src=data.src;
-    const observer=new ResizeObserver(render);observer.observe(viewport);
-    return ()=>{alive=false;cancelAnimationFrame(frame);observer.disconnect();document.removeEventListener('fullscreenchange',fullscreenChange);if(imageURL)setTimeout(()=>URL.revokeObjectURL(imageURL),60000);views.set(data.view_id,view);};
+    setTool();if(busy){for(const b of root.querySelectorAll('button'))b.disabled=true;hint.textContent='Use Retry mark or Discard mark below to continue.';}image.onload=()=>render();image.src=data.src;
+    const observer=new ResizeObserver(()=>render());observer.observe(viewport);
+    return ()=>{alive=false;touchPoints.clear();touchView=safariView=null;
+        viewport.removeEventListener('wheel',onWheel);
+        viewport.removeEventListener('pointerdown',onTouchDown,true);viewport.removeEventListener('pointermove',onTouchMove,true);
+        for(const event of ['pointerup','pointercancel','lostpointercapture'])viewport.removeEventListener(event,onTouchEnd,true);
+        viewport.removeEventListener('gesturestart',onGestureStart);viewport.removeEventListener('gesturechange',onGestureChange);viewport.removeEventListener('gestureend',onGestureEnd);
+        cancelAnimationFrame(frame);observer.disconnect();document.removeEventListener('fullscreenchange',fullscreenChange);if(imageURL)setTimeout(()=>URL.revokeObjectURL(imageURL),60000);views.set(data.view_id,view);};
 }

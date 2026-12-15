@@ -14,6 +14,8 @@ import requests
 def test_mark_tools_persist_and_erase_can_be_undone(tmp_path):
     frontend = Path(__file__).resolve().parents[2] / 'src' / 'frontend'
     (tmp_path/'pages').symlink_to(frontend/'pages', target_is_directory=True)
+    (tmp_path/'landing_page.py').symlink_to(frontend/'landing_page.py')
+    (tmp_path/'assets').symlink_to(frontend/'assets', target_is_directory=True)
     shutil.copytree(frontend/'.streamlit', tmp_path/'.streamlit')
     (tmp_path/'app.py').write_text('''
 from pathlib import Path
@@ -49,7 +51,7 @@ exec(Path(os.environ['REAL_APP']).read_text())
             with sync_playwright() as p:
                 browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),headless=True,args=['--no-sandbox'])
                 try:
-                    page=browser.new_page(viewport={'width':1440,'height':1100});page.goto(url)
+                    page=browser.new_page(viewport={'width':1440,'height':1100});page.goto(url+'/?start=1')
                     open_button=page.get_by_role('button',name='Open Student 900001, Beaver',exact=True)
                     expect(open_button).to_be_visible()
                     pending=open_button.evaluate('''e=>{e.click();const r=e.getBoundingClientRect(),cell=e.parentElement.getBoundingClientRect();return {text:e.textContent,right:r.right,edge:cell.right,width:e.scrollWidth,client:e.clientWidth};}''')
@@ -57,12 +59,18 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     assert pending['right']<=pending['edge'] and pending['width']<=pending['client']
                     canvas=page.locator('canvas[aria-label="Handwriting page with numbered note pins"]')
                     expect(canvas).to_be_visible()
+                    def click_tool(name):
+                        control=page.get_by_role('button',name=name+' tool',exact=True)
+                        # Streamlit briefly retains the old component while replacing it.
+                        expect(control).to_have_count(1)
+                        expect(control).to_be_enabled()
+                        control.click()
                     def point(x,y):
                         canvas.scroll_into_view_if_needed()
                         rect=canvas.bounding_box()
                         return rect['x']+rect['width']*x,rect['y']+rect['height']*y
                     def draw(tool, a, b):
-                        page.get_by_role('button',name=tool+' tool',exact=True).click()
+                        click_tool(tool)
                         x,y=point(*a);x2,y2=point(*b)
                         page.mouse.move(x,y);page.mouse.down();page.mouse.move(x2,y2,steps=12);page.mouse.up()
                     draw('Box',(.1,.1),(.3,.18))
@@ -72,7 +80,7 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     page.get_by_role('button',name='Retry mark',exact=True).click()
                     expect(page.get_by_text('Page 1 notes (2)',exact=True)).to_be_visible()
                     expect(page.get_by_role('button',name='Retry mark',exact=True)).to_have_count(0)
-                    page.get_by_role('button',name='Comment tool',exact=True).click()
+                    click_tool('Comment')
                     assert canvas.evaluate('e=>getComputedStyle(e).cursor')=='pointer'
                     x,y=point(.55,.25);page.mouse.click(x,y)
                     dialog=page.get_by_role('dialog',name='Add handwriting note',exact=True)
@@ -80,16 +88,16 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     dialog.get_by_role('button',name='Save note',exact=True).click()
                     expect(page.get_by_text('Page 1 notes (3)',exact=True)).to_be_visible()
                     expect(page.get_by_role('button',name='Edit comment 1',exact=True)).to_contain_text('Add one more detail here.')
-                    page.get_by_role('button',name='Sticker tool',exact=True).click()
+                    click_tool('Sticker')
                     page.get_by_role('button',name='Applause sticker',exact=True).click()
                     x,y=point(.7,.45);page.mouse.click(x,y)
                     expect(page.get_by_text('Page 1 notes (4)',exact=True)).to_be_visible()
-                    page.get_by_role('button',name='Erase tool',exact=True).click()
+                    click_tool('Erase')
                     x,y=point(.7,.45);page.mouse.click(x,y)
                     expect(page.get_by_text('Page 1 notes (3)',exact=True)).to_be_visible()
                     page.get_by_role('button',name='Undo last erased mark',exact=True).click()
                     expect(page.get_by_text('Page 1 notes (4)',exact=True)).to_be_visible()
-                    page.get_by_role('button',name='Move tool',exact=True).click()
+                    click_tool('Move')
                     page.get_by_role('button',name='Zoom in',exact=True).click()
                     assert canvas.evaluate('e=>getComputedStyle(e).cursor')=='grab'
                     rect=canvas.bounding_box();x,y=rect['x']+150,max(rect['y'],100)+150

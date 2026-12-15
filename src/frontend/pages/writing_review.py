@@ -611,6 +611,15 @@ if submission.ai_status == AIStatus.COMPLETED and previous_status is not None an
             draft[field] = saved[field]
             st.session_state.pop(field_key(field), None)
 
+# Consume explicit AI suggestions before creating the Teacher notes widget.
+selected_answer = st.session_state.pop(f"ai_notes_to_append_{record_id}", None)
+if selected_answer:
+    previous_notes = st.session_state.get(field_key("notes"), draft["notes"]).rstrip()
+    answer = selected_answer.strip()
+    notes = previous_notes if previous_notes.endswith(answer) else (previous_notes + "\n\n" + answer).strip()
+    draft = {**draft, "notes": notes}
+    st.session_state[field_key("notes")] = notes
+
 current = {
     field: st.session_state.get(
         field_key(field),
@@ -855,11 +864,26 @@ with review_col:
                 view_changes(submission.ai_transcription or "", current["transcription"],
                              submission.ai_interpretation or "", current["interpretation"])
 
-        st.text_area(
-            "Teacher notes (optional)",
-            value=current["notes"],
-            key=field_key("notes"),
-        )
+        # Essay-scoped AI assistant beside Teacher notes (lazy on open).
+        chat_enabled = isinstance(client, HttpClient) and os.getenv("ENABLE_CHAT_MEMORY", "false").lower() == "true"
+        panel_key = f"review_ai_open_{record_id}"
+        assistant_open = chat_enabled and st.session_state.get(panel_key, False)
+        if chat_enabled:
+            from core.document_chat import set_panel
+            notes_title, assistant_toggle = st.columns([2, 1], vertical_alignment="center")
+            notes_title.markdown("Teacher notes (optional)")
+            assistant_toggle.button("Close chat" if assistant_open else "Chat box", key=f"assistant_toggle_{record_id}",
+                                    width="stretch", on_click=set_panel, args=(panel_key, not assistant_open),
+                                    help="Chat about saved writing. History is shared for this essay.")
+        st.text_area("Teacher notes (optional)", value=current["notes"], key=field_key("notes"),
+                     label_visibility="collapsed" if chat_enabled else "visible")
+        if assistant_open:
+            from core.document_chat import render_document_chat
+            with st.container(key=f"essay_chat_{record_id}"):
+                selected_answer = render_document_chat(client, record_id, has_unsaved_changes)
+            if selected_answer:
+                st.session_state[f"ai_notes_to_append_{record_id}"] = selected_answer
+                st.rerun()
 
         st.checkbox(
             "Flag for follow-up",
@@ -894,18 +918,6 @@ with review_col:
 # Document chat
 # ------------------------------------------------------------
 
-if (
-    submission.ai_status == AIStatus.COMPLETED
-    and isinstance(client, HttpClient)
-    and os.getenv("ENABLE_CHAT_MEMORY", "false").lower() == "true"
-):
-    from core.document_chat import render_document_chat
-
-    render_document_chat(
-        client,
-        record_id,
-        has_unsaved_changes,
-    )
 
 
 # Previous / Next belong after the work, including samples awaiting transcription.

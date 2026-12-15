@@ -17,6 +17,8 @@ import requests
 def test_return_position_clear_filters_and_ocr_retry(tmp_path):
     frontend = Path(__file__).resolve().parents[2] / 'src' / 'frontend'
     (tmp_path/'pages').symlink_to(frontend/'pages', target_is_directory=True)
+    (tmp_path/'landing_page.py').symlink_to(frontend/'landing_page.py')
+    (tmp_path/'assets').symlink_to(frontend/'assets', target_is_directory=True)
     shutil.copytree(frontend/'.streamlit', tmp_path/'.streamlit')
     harness = tmp_path/'app.py'
     harness.write_text('''
@@ -66,7 +68,7 @@ exec(Path(os.environ['REAL_APP']).read_text())
             with sync_playwright() as p:
                 browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),headless=True,args=['--no-sandbox'])
                 try:
-                    page=browser.new_page(viewport={'width':1440,'height':900});page.goto(url)
+                    page=browser.new_page(viewport={'width':1440,'height':900});page.goto(url+'/?start=1')
                     table=page.get_by_role('table',name='Writing samples')
                     expect(table).to_be_visible(timeout=20000)
                     main_box=page.locator('[data-testid=stMain]').bounding_box()
@@ -169,6 +171,7 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     status_filter.press('ArrowDown')
                     status_filter.press('Enter')
                     status_filter.press('Escape')
+                    expect(page.locator('[data-testid="stApp"]')).to_have_attribute('data-test-script-state','notRunning')
                     next_essay=page.get_by_role('button',name='Open Student 900140, Beaver',exact=True)
                     if not next_essay.count():
                         page.get_by_role('button',name='Load more',exact=True).click()
