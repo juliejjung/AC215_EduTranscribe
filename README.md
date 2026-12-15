@@ -1,6 +1,6 @@
 # EduTranscribe — Helping Little Hands Write
 
-[![AC215 CI](https://github.com/juliejjung/AC215_EduTranscribe/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/juliejjung/AC215_EduTranscribe/actions/workflows/ci.yml)
+[![AC215 CI](https://github.com/juliejjung/AC215_EduTranscribe/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/juliejjung/AC215_EduTranscribe/actions/workflows/ci.yml)
 
 EduTranscribe helps educators review young children's scanned handwriting. It
 pairs a **verbatim transcription** preserving the child's wording and spelling
@@ -15,7 +15,9 @@ Scan this direct-link QR code to open the application:
 
 <img src="docs/ms5/assets/app-qr.png" alt="QR code linking directly to the public EduTranscribe application" width="180">
 
-## Start here
+## Project guide
+
+- [Documentation index](docs/README.md) — current guides and milestone history
 
 - [MS5 requirements, evidence, and outstanding work](docs/ms5/evidence-index.md)
 - [Tests, coverage, and functions with missed lines](docs/ms5/testing.md)
@@ -25,10 +27,10 @@ Scan this direct-link QR code to open the application:
 - [ML workflow and model-version boundaries](docs/ms5/ml-workflow.md)
 - [PostgreSQL and real Cloud SQL migration validation](docs/ms5/cloud-sql-validation.md)
 
-The public deployment, integration branch, and `main` are separate release
-states. The evidence index identifies the audited commit and remaining work.
-The CI badge reports pull-request runs; a green PR does not prove that the final
-merged `main` commit passed or that Kubernetes deployment completed.
+PR [#23](https://github.com/juliejjung/AC215_EduTranscribe/pull/23) merged into
+`main` at `aeba17f`. Its [push CI run](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999)
+passed all 11 jobs. The badge follows `main`; the evidence index records the
+verified release and outstanding deployment work.
 
 ## Use the application
 
@@ -40,11 +42,21 @@ merged `main` commit passed or that Kubernetes deployment completed.
 
 The deployed MS5 interface also offers page navigation, image/PDF viewing,
 anchored comments, drawing/boxes/stickers, and an essay-scoped chatbox with
-follow-up questions and selective adoption into teacher notes. The release integration includes these additions in the standard frontend
-source and Docker build, together with the original overlay build assets for
-deployment history. The branch/PR audit records their source revisions. Chat requires
+follow-up questions and selective adoption into teacher notes. These features are included in the standard frontend source and Docker build.
+The branch/PR audit records their source revisions. Chat requires
 `ENABLE_CHAT_MEMORY=true` in frontend, backend, and OCR. Cross-document OCR
 retrieval is a separate, default-disabled feature.
+
+## Repository layout
+
+| Directory | Contents |
+| --- | --- |
+| `src/` | Frontend, backend, OCR, preprocessing and shared image utilities |
+| `tests/` | Cross-service, browser and PostgreSQL integration tests |
+| `infra/` | Cloud Run configuration and Kubernetes runbooks |
+| `scripts/` | Release source audit and HTTP integration runner |
+| `docs/` | Current guides, validation evidence and milestone history |
+| `data/` | DVC pointers; private datasets are excluded from Git |
 
 ## Architecture
 
@@ -107,8 +119,9 @@ uv run --frozen --group dev python -m pytest \
 ```
 
 `.github/workflows/ci.yml` runs backend/frontend/OCR/preprocessing unit suites,
-lint, Compose validation, synthetic HTTP API integration, and PostgreSQL
-migration integration. It uploads JUnit and coverage artifacts and enforces
+lint, Compose validation, synthetic HTTP API integration, PostgreSQL
+migration integration, browser regressions, full end-to-end tests and the
+release source-inclusion audit. It uploads JUnit and coverage artifacts and enforces
 70% backend line coverage. It runs on PRs and pushes to `main`,
 `integration/full-pipeline`, and `final-integration`.
 
@@ -146,8 +159,7 @@ Runtime table creation and a working UI do not establish migration success.
   features to backfill historical rows.
 - Classroom time savings and learning outcomes have not been measured.
 - Cloud SQL migration evidence, GKE manifests/scaling, main-to-GKE deployment,
-  and ML promotion remain in the evidence index as outstanding work. The release
-  integration still needs remote CI and a reviewed merge into main.
+  and ML promotion remain in the evidence index as outstanding work.
 - Keep student scans, transcripts, private manifests, credentials, database
   exports, and individual evaluation data outside Git. README figures contain
   only a synthetic sentence and a direct-link QR code. Demonstrate with approved

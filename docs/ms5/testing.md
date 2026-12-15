@@ -1,8 +1,8 @@
 # Testing and coverage
 
-## Current integrated candidate
+## Integrated release and validation scope
 
-The release candidate extends **milestone4** (`755f962`) with the latest landing/workspace/annotation source, final-integration infrastructure, compact chat/touch overlay materialized into canonical source, and PR #22 documentation/CI checks.
+The release merged through PR #23 extends **milestone4** (`755f962`) with the latest landing/workspace/annotation source, final-integration infrastructure, compact chat/touch overlay materialized into canonical source, and PR #22 documentation/CI checks.
 See [the complete PR/branch audit](integration-audit.md). Local results below were measured on this integrated source, not copied from the older baseline.
 
 | Suite | Passed | Skipped | Evidence |
@@ -16,7 +16,7 @@ See [the complete PR/branch audit](integration-audit.md). Local results below we
 | Preprocessing | 150 | 17 | Historical frozen-lock CI; source/tests unchanged; 167 collected is not 167 passed |
 
 [Machine-readable local results](evidence/local-test-summary.json) and [historical frozen CI](evidence/frozen-ci-summary.json) retain the scopes separately.
-Current candidate Docker builds and GitHub CI must still pass after publishing the release branch. Host-process E2E is not a claim that a containerized run has already passed for this candidate.
+The merged-main commit `aeba17f` passed all 11 jobs in [push run 49588533999](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999), including the containerized end-to-end and independent browser jobs. The local measurements above retain their original scope; see [run metadata](evidence/main-ci-summary.json) for remote validation provenance.
 
 ## Historical remote CI
 
@@ -74,5 +74,4 @@ See [Cloud SQL validation](cloud-sql-validation.md) for migration tests against 
 
 ## Final main release evidence
 
-Publish the integration branch, wait for all release CI jobs, merge with **Create a merge commit**, and check the push run whose SHA exactly matches submitted main.
-Retain that run URL in the evidence index. Updating GitHub source does not itself rebuild or deploy the Cloud Run app.
+PR #23 merged with a merge commit. The push run for exact merged-main SHA `aeba17f49498f4891b24df8c3e8d310103b7f9ba` succeeded; the evidence index links that run. Later documentation or code commits require their own green run. Updating GitHub source does not itself rebuild or deploy the Cloud Run app.

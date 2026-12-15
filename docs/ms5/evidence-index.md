@@ -2,23 +2,26 @@
 
 Source: [MS5 requirements](https://harvard-iacs.github.io/2026-AC215/milestone5/)
 and prior repository grading feedback. Written commands are not proof of cloud
-execution. The release candidate now consolidates the requested milestone4 base
-and subsequent updates; remote main still requires a reviewed release merge.
+execution. PR [#23](https://github.com/juliejjung/AC215_EduTranscribe/pull/23)
+merged the milestone4 baseline and subsequent updates into `main` at
+`aeba17f49498f4891b24df8c3e8d310103b7f9ba`. Its
+[push run 49588533999](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999)
+passed all 11 jobs. [Recorded run metadata](evidence/main-ci-summary.json)
+retains the exact commit and job conclusions.
 
 ## Release identity and source coverage
 
 - Requested baseline: **milestone4**, `755f962cf30a2d39a7839724640589b1d52e3651`,
   also the head of `integration/full-pipeline` at preparation time.
-- Integration candidate: `release/ms5-main-integration`.
+- Integrated release: `release/ms5-main-integration`, merged through PR #23.
 - All **22 PR head commits and 28 remote branch heads** recorded in
   [the complete source audit](integration-audit.md) are included by ancestry.
 - Cloud Run/GKE deployment settings, the latest landing/branding, visible
   comments and tools, workspace improvements, chat/reply selection/touch zoom,
   and PR #22 documentation/CI checks are preserved. Chat/gestures are now in
   canonical frontend source, not only in the image overlay.
-- Remote main observed before publication: `2a0e05c5d92ff748a7e2f274dcafbf3f8acf8625`.
-  Preparing or pushing the candidate is not a merge into main. Use a normal
-  merge commit to retain source history and the CI source-inclusion proof.
+- Verified merged main: `aeba17f49498f4891b24df8c3e8d310103b7f9ba`.
+  The merge retained source ancestry; the source-inclusion job passed.
 
 ## Executed local and historical checks
 
@@ -33,18 +36,18 @@ and subsequent updates; remote main still requires a reviewed release merge.
 | OCR/preprocessing frozen CI | 58 passed / 150 passed + 17 skipped | Historical run, unchanged source/tests in this integration |
 
 See [the current testing report](testing.md) and its machine-readable evidence.
-The integrated release's **own** remote CI and the final merged-main push run
-must still be verified. Local host-process E2E is not a claim of a fresh
-container build, Cloud SQL migration, GKE deployment, or paid-model validation.
+The final merged-main push run passed, including containerized end-to-end tests.
+The local results above remain separately scoped; CI success does not establish
+a Cloud SQL migration, GKE deployment, or paid-model validation.
 
 ## Requirement status and remaining owners
 
 | Requirement | Prepared/present | Still requires completion |
 | --- | --- | --- |
 | Public GCP/AWS app + QR | Public URL in README returned HTTP 200 without credentials; [direct QR](assets/app-qr.png), public synthetic homepage screenshot | Confirm the demonstration workflow with authorized/synthetic samples |
-| Final source in main | Consolidated candidate and exhaustive PR/branch audit | Publish release PR, green CI, merge into main, retain exact main SHA/run |
-| Unit tests per container | Four locked unit jobs, JUnit artifacts, existing preprocessing suite | Successful release/main runs |
-| API integration on PR | Isolated backend + mock OCR HTTP job; existing full E2E job restored from milestone4 | Successful release/main runs |
+| Final source in main | PR #23 merged at `aeba17f`; all 11 push CI jobs passed; source audit retained | Recheck CI after subsequent changes |
+| Unit tests per container | Four locked unit jobs, JUnit artifacts, existing preprocessing suite | Merged-main run succeeded; retain that result when updating code |
+| API integration on PR | Isolated backend + mock OCR HTTP job; existing full E2E job restored from milestone4 | Merged-main run succeeded; retain that result when updating code |
 | >=70% API/backend coverage | 85.55% local; CI floor 70%; missed lines/functions listed | Preserve final-commit coverage artifact |
 | Kubernetes deployment | Owner-reported private GKE settings and validation in `infra/k8s/README.md` | Complete reviewed manifests and image/commit/infrastructure mapping |
 | Manual scaling | `capture-scaling.sh` and runbook ready | Execute scale up/down on selected cluster; attach reviewed logs/screenshots |
@@ -57,25 +60,23 @@ container build, Cloud SQL migration, GKE deployment, or paid-model validation.
 
 ## Previous grading findings
 
-- **CI badge:** real Actions badge/link added; a PR badge does not substitute for
-  the exact final-main push result.
+- **CI badge:** follows `main` push runs; the exact successful merged-main run
+  is linked above.
 - **Inconsistent counts:** current results live in one testing report. Historical
   PR #21/#22 counts remain clearly labeled, not presented as current. The old
   53-backend/47-frontend figures were removed from active release instructions.
 - **Frozen-lock run:** prior successful runs were retrieved and fresh locked
-  backend/frontend runs completed. Check the new candidate and main separately.
+  backend/frontend runs completed. Merged-main run 49588533999 also succeeded.
 - **Cloud SQL:** local PostgreSQL adds meaningful dialect/schema checks but
   does not close the required real Cloud SQL validation.
 
 ## Finish the release
 
-1. Fetch remote heads again and check for advances since the recorded audit.
-2. Push `release/ms5-main-integration`, open its PR into **main**, and wait for
-   all checks, including source inclusion and containerized end-to-end tests.
-3. Merge with **Create a merge commit**. Confirm remote main contains the source
-   SHAs and that its exact push CI run succeeds. Old PRs into historical bases
-   may remain open despite their commits being included; reconcile them with
-   the team rather than merging old versions over the release.
+1. Completed: PR #23 merged into main, preserving the recorded source history.
+2. Completed: all 11 jobs passed for the merged-main commit `aeba17f`.
+3. For later changes, open a new PR and verify its merged-main push run. Old PRs
+   targeting historical branches can remain open despite their commits being
+   included; reconcile them with the team before closing or merging them.
 4. Record real cluster/Cloud SQL/ML evidence with the relevant owners. Updating
    source on GitHub does not itself deploy the public Cloud Run application.
 5. Finish video/blog/forms and course portal submission by **December 15,
