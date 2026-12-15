@@ -1,0 +1,34 @@
+{
+  "audited_base": "30a3e06a148dee9ac6107babd34f4a61d21e90f3",
+  "scope": "backend/frontend locked unit suites; real local HTTP services with mock OCR; PostgreSQL 16 Docker service (not Cloud SQL)",
+  "suites": {
+    "backend": {
+      "collected": 95,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 95
+    },
+    "frontend": {
+      "collected": 96,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 96
+    },
+    "api-integration": {
+      "collected": 9,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 9
+    },
+    "postgres": {
+      "collected": 3,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 3
+    }
+  }
+}

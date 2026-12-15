@@ -31,5 +31,40 @@ This document records verified settings.
 Complete Kubernetes manifests and external infrastructure
 dependencies still need to be captured and reviewed.
 
+## Capture manual scaling (operator action)
+
+The validation above was reported by the deployment owner. This snapshot does
+not include complete manifests or an executed scaling log. These commands are
+a runbook, not evidence of a completed run. Select a test deployment/context:
+
+```bash
+kubectl config get-contexts
+kubectl --context="$GKE_CONTEXT" -n edutranscribe get deployments
+kubectl --context="$GKE_CONTEXT" -n edutranscribe get services
+
+# For an existing one-replica frontend, scale to two and restore one:
+bash infra/k8s/capture-scaling.sh \
+  "$GKE_CONTEXT" edutranscribe ac215-frontend 2 \
+  artifacts/gke-scaling
+```
+
+The script checks current replicas, refuses an HPA-managed target, records the
+context and commands, waits for readiness, and restores the original count.
+Choose a peak larger than the starting count. It does not create a cluster or
+expose a service. Review and attach `artifacts/gke-scaling/scaling.log` after
+execution; add screenshots if useful.
+
+## Items for the deployment owner
+
+- Capture/review Deployment and Service manifests, namespace, service identities,
+  storage mounts, Cloud SQL Proxy configuration, probes, resource requests/limits,
+  and external dependencies. Store secret references, never plaintext values or
+  exported Secrets.
+- Attach scale-up/scale-down logs and deployed image/commit mapping.
+- Configure authenticated GitHub Actions deployment after a merge to `main`,
+  dependent on successful tests, and retain its run link. No GKE deployment
+  workflow exists in this audited branch.
+- Provide [dedicated Cloud SQL test-database migration evidence](../../docs/ms5/cloud-sql-validation.md).
+
 Do not expose the GKE frontend without appropriate
 application-level access controls.

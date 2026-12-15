@@ -11,7 +11,6 @@ from core.display import (
     AI_STATUS_LABELS,
     INSTRUMENT_LABELS,
     REVIEW_STATUS_LABELS,
-    latest_review_priority,
 )
 from core.navigation import DASHBOARD_PAGE
 from core.schemas import AIStatus, ReviewStatus, Submission, TeacherReview
