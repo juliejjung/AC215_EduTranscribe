@@ -1,0 +1,41 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ac215-frontend
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/startup-cpu-boost: 'true'
+      labels:
+        run.googleapis.com/startupProbeType: Default
+    spec:
+      containerConcurrency: 80
+      containers:
+      - env:
+        - name: API_BASE_URL
+          value: https://ms4-backend-test---ac215-backend-ckp7xgvqsa-ue.a.run.app
+        - name: API_AUTH_MODE
+          value: google
+        - name: ENABLE_OCR_ACTION
+          value: 'true'
+        - name: API_AUTH_AUDIENCE
+          value: https://ac215-backend-ckp7xgvqsa-ue.a.run.app
+        image: us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-frontend@sha256:71de1fa85871561bb3bb9418be42b7886294c61ba94b5202108f636bd9c6d794
+        ports:
+        - containerPort: 8501
+          name: http1
+        resources:
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+        startupProbe:
+          failureThreshold: 1
+          periodSeconds: 240
+          tcpSocket:
+            port: 8501
+          timeoutSeconds: 240
+      serviceAccountName: ac215-frontend-sa@sturdy-sentry-513821-e4.iam.gserviceaccount.com
+      timeoutSeconds: 300

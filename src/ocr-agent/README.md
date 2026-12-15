@@ -44,7 +44,7 @@ Start the local OCR service in mock mode:
 
 ```bash
 cd src/ocr-agent
-uv run uvicorn app.service:app --host 127.0.0.1 --port 8001
+OCR_MODE=mock uv run uvicorn app.api:app --host 127.0.0.1 --port 8001
 ```
 
 ## Docker

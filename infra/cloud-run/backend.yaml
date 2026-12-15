@@ -1,0 +1,81 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ac215-backend
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/maxScale: '1'
+        run.googleapis.com/cloudsql-instances: sturdy-sentry-513821-e4:us-east1:ac215-postgres
+        run.googleapis.com/startup-cpu-boost: 'true'
+      labels:
+        run.googleapis.com/startupProbeType: Default
+    spec:
+      containerConcurrency: 80
+      containers:
+      - env:
+        - name: DATABASE_PATH
+          value: /tmp/assessment.db
+        - name: DATA_OUTPUT_DIR
+          value: /data/outputs
+        - name: DB_USER
+          value: ac215_app
+        - name: DB_NAME
+          value: ac215_db
+        - name: INSTANCE_UNIX_SOCKET
+          value: /cloudsql/sturdy-sentry-513821-e4:us-east1:ac215-postgres
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: '1'
+              name: ac215-db-password
+        - name: OCR_SERVICE_URL
+          value: https://v5-test---ac215-ocr-ckp7xgvqsa-ue.a.run.app
+        - name: OCR_AUTH_AUDIENCE
+          value: https://ac215-ocr-1066449046945.us-east1.run.app
+        - name: ENABLE_OCR_RETRIEVAL
+          value: 'false'
+        - name: ENABLE_REVIEW_PRIORITY
+          value: 'true'
+        - name: REVIEW_PRIORITY_MODEL_PATH
+          value: /data/outputs/ms3-training/review-priority/200-20261112-042629/output/model.joblib
+        - name: UPLOAD_DIR
+          value: /data/upload-bucket/uploads
+        - name: OCR_TIMEOUT_SECONDS
+          value: '180'
+        image: us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-backend@sha256:f4db7192c8df6e4334ae03f58190c8f0fb9633695c25986cc5441f4b159ac19d
+        ports:
+        - containerPort: 8080
+          name: http1
+        resources:
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+        startupProbe:
+          failureThreshold: 1
+          periodSeconds: 240
+          tcpSocket:
+            port: 8080
+          timeoutSeconds: 240
+        volumeMounts:
+        - mountPath: /data/outputs
+          name: cloud-storage-rom-fow
+        - mountPath: /data/upload-bucket
+          name: cloud-storage-sig-kuh
+      serviceAccountName: ac215-backend-sa@sturdy-sentry-513821-e4.iam.gserviceaccount.com
+      timeoutSeconds: 240
+      volumes:
+      - csi:
+          driver: gcsfuse.run.googleapis.com
+          readOnly: true
+          volumeAttributes:
+            bucketName: sturdy-sentry-513821-e4-handwriting-processed
+        name: cloud-storage-rom-fow
+      - csi:
+          driver: gcsfuse.run.googleapis.com
+          volumeAttributes:
+            bucketName: sturdy-sentry-513821-e4-handwriting-processed
+        name: cloud-storage-sig-kuh

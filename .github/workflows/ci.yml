@@ -1,0 +1,347 @@
+name: AC215 CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - integration/full-pipeline
+      - final-integration
+
+permissions:
+  contents: read
+
+jobs:
+  release-sources:
+    name: Release PR and branch source inclusion
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify recorded source commits are included
+        run: python scripts/check_release_sources.py
+
+  lint:
+    name: Lint and file checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # same hooks as local `git commit` (.pre-commit-config.yaml)
+      - name: Run pre-commit hooks
+        run: |
+          pip install pre-commit
+          pre-commit run --all-files --show-diff-on-failure
+
+  backend:
+    name: Backend tests and coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      # the upload checks read printed student ID labels with Tesseract
+      - name: Install Tesseract OCR
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+
+      - name: Run backend tests with coverage
+        working-directory: src/backend
+        env:
+            PYTHONPATH: .
+            OCR_SERVICE_URL: ""
+        run: |
+          uv run --frozen --group dev python -m pytest \
+            --cov=app \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            --cov-report=json:coverage.json \
+            --cov-fail-under=70 \
+            --junitxml=junit.xml \
+            -q
+
+      - name: Upload backend coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: |
+            src/backend/coverage.xml
+            src/backend/coverage.json
+            src/backend/junit.xml
+          if-no-files-found: warn
+
+  frontend:
+    name: Frontend tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Run frontend tests
+        working-directory: src/frontend
+        run: uv run --frozen --group dev python -m pytest --junitxml=junit.xml -q
+
+      - name: Upload frontend test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-results
+          path: src/frontend/junit.xml
+          if-no-files-found: warn
+
+  ocr-agent:
+    name: OCR agent tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Run OCR agent tests
+        working-directory: src/ocr-agent
+        run: |
+          uv run --frozen --package ocr-agent \
+            --group dev python -m pytest --junitxml=junit.xml -q
+
+      - name: Upload OCR test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ocr-test-results
+          path: src/ocr-agent/junit.xml
+          if-no-files-found: warn
+
+  data-processor:
+    name: Data processor tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Run preprocessing tests
+        working-directory: src/data-processor
+        env:
+          PYTHONPATH: "..:."
+        run: |
+          uv run --frozen --package data-processor \
+            --group dev python -m pytest --junitxml=junit.xml -q
+
+      - name: Upload preprocessing test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preprocessing-test-results
+          path: src/data-processor/junit.xml
+          if-no-files-found: warn
+
+  postgres-migrations:
+    name: PostgreSQL migration integration (test database)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only-ephemeral
+          POSTGRES_DB: edutranscribe_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d edutranscribe_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - name: Upgrade fresh and historical schemas; verify review persistence
+        working-directory: src/backend
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://ci:ci-only-ephemeral@127.0.0.1:5432/edutranscribe_test
+        run: |
+          uv run --frozen --group dev python -m pytest \
+            ../../tests/integration/test_postgres_migrations.py \
+            --junitxml=../../artifacts/postgres-migrations-junit.xml -q
+      - name: Upload PostgreSQL migration results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-migration-results
+          path: artifacts/postgres-migrations-junit.xml
+          if-no-files-found: warn
+
+  api-integration:
+    name: HTTP API integration (synthetic, mock OCR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Start isolated backend and OCR containers
+        run: |
+          touch .env
+          docker compose -p ms5-api-ci \
+            -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml \
+            up -d --build backend ocr-agent
+
+      - name: Exercise the exposed API with the backend lockfile
+        working-directory: src/backend
+        env:
+          BACKEND_URL: http://127.0.0.1:18000
+          E2E_STARTUP_TIMEOUT: "120"
+        run: |
+          uv run --frozen --group dev python -m pytest \
+            ../../tests/e2e/test_api_e2e.py \
+            --junitxml=../../artifacts/api-integration-junit.xml -q
+
+      - name: Save synthetic service logs
+        if: always()
+        run: |
+          mkdir -p artifacts
+          docker compose -p ms5-api-ci \
+            -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml \
+            logs --no-color > artifacts/api-integration-services.log
+
+      - name: Upload API integration results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-integration-results
+          path: artifacts/
+          if-no-files-found: warn
+
+      - name: Remove the isolated test stack
+        if: always()
+        run: |
+          docker compose -p ms5-api-ci \
+            -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml \
+            down -v --remove-orphans
+
+  docker-config:
+    name: Docker Compose validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+
+  browser-regressions:
+    name: Synthetic workspace and handwriting browser regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Chromium and its system dependencies
+        working-directory: src/frontend
+        run: uv run --frozen --group dev --with pytest-playwright python -m playwright install --with-deps chromium
+      - name: Run synthetic workspace and handwriting browser regressions
+        working-directory: src/frontend
+        run: |
+          uv run --frozen --group dev --with pytest-playwright python -m pytest \
+            ../../tests/ui --junitxml=../../artifacts/browser-regressions-junit.xml -q
+      - name: Upload browser regression reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-regression-results
+          path: artifacts/browser-regressions-junit.xml
+          if-no-files-found: warn
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      # Builds and starts the frontend, backend and mock-OCR containers, then
+      # runs the API tests and the Playwright browser tests against them.
+      - name: Run end-to-end tests
+        env:
+          KEEP_E2E_STACK: "1"
+        run: tests/e2e/run.sh --junitxml=artifacts/end-to-end-junit.xml
+
+      - name: Upload end-to-end test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-to-end-results
+          path: artifacts/*junit.xml
+          if-no-files-found: warn
+
+      - name: Show container logs
+        if: failure()
+        run: |
+          docker compose -p edutranscribe-e2e \
+            -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml \
+            logs --no-color
+
+      - name: Stop the e2e stack
+        if: always()
+        run: |
+          docker compose -p edutranscribe-e2e \
+            -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml \
+            down -v --remove-orphans

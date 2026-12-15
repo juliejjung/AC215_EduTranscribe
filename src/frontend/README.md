@@ -36,8 +36,11 @@ uv run streamlit run app.py
 
 Then open http://localhost:8501.
 
-Reviews are stored in memory for the browser session and reset when the app
-restarts.
+In mock mode, reviews are stored only in the browser session and reset when
+the session restarts. With `API_BASE_URL` configured, reviews are saved by
+the backend and reloaded from its database when the page or session opens.
+Persistence across backend restarts requires a persistent SQLite volume
+or PostgreSQL/Cloud SQL; a Cloud Run container's local filesystem is temporary.
 
 ## Run with Docker
 
@@ -113,3 +116,11 @@ Proposed endpoints (to be confirmed with the backend team):
 
 `record_id` uses the data processor format `{student_id}_{instrument}`
 (e.g. `900001_BEAVER`), matching `agent_input_manifest.csv`.
+
+MS4 review priority and chat
+--------------------------
+Set ENABLE_PRIORITY_REVIEW=true to show backend priority assessments. Scores
+are bound to original OCR run/text hashes; teacher edits do not change them.
+Missing or incompatible features show Not scored. Priority comes only from the backend; private pilot caches are not used.
+ENABLE_CHAT_MEMORY controls per-document conversations independently of
+ENABLE_OCR_RETRIEVAL (cross-document OCR feedback, off by default).

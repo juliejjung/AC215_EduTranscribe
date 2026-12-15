@@ -1,0 +1,14 @@
+{
+  "compositions": 1470,
+  "simulated_per_query_delay_ms": 10.0,
+  "baseline": {
+    "seconds": 35.8628,
+    "queries": 2940
+  },
+  "optimized": {
+    "seconds": 0.0514,
+    "queries": 3
+  },
+  "identical_responses": true,
+  "limitation": "Synthetic local database; not deployed browser latency or a 5-second SLA."
+}

@@ -1,0 +1,6 @@
+.gcloudignore
+__pycache__/
+*.zip
+*.png
+tests/
+README.md

@@ -1,0 +1,58 @@
+MS4 combined implementation
+
+Based on integration/full-pipeline 0033703b4446ab607b14636c3fb02e61f75eebe5,
+ms4_jj 8b017151b1bd33f360d34d7ce9fc7fe4e896f405, and Judy's original V5 release.
+
+Preserves Ksenia's CI, original priority migration and run-history fields,
+and Julie's preprocessing, student-data matching and page-quality changes.
+Uses one nine-feature logistic model and threshold 0.5 for original V5 OCR.
+A successful OCR request saves numeric priority fields and provenance JSON on
+that same ocr_runs row, atomically with the current prediction. A nullable
+current_ocr_run_id points to the matching completed run. Missing metadata,
+mock/non-V5 output or cross-document feedback yields Not scored. Failed OCR
+keeps the previous completed prediction/score. Historical scores and teacher
+reviews remain separate and preserved. No submission_priorities table or
+private pilot cache is needed. Frontend verifies and displays the backend score;
+it does not create or persist a separate score.
+
+Original V5 and gpt-6.1-terra remain fixed. Teacher reviews stay persistent.
+Document-scoped chat keeps ordered questions/replies against a saved text
+snapshot; it does not edit the review and does not share history across essays.
+Cross-document teacher retrieval remains disabled by default.
+
+Flags:
+Backend ENABLE_REVIEW_PRIORITY=true, ENABLE_OCR_RETRIEVAL=false,
+        ENABLE_CHAT_MEMORY=true.
+OCR service OCR_MODE=live, OCR_MODEL=gpt-6.1-terra, ENABLE_CHAT_MEMORY=true.
+Frontend ENABLE_PRIORITY_REVIEW=true, ENABLE_CHAT_MEMORY=true,
+         API_BASE_URL=<backend URL>. ENABLE_OCR_ACTION=true explicitly enables OCR.
+REVIEW_PRIORITY_MODEL_PATH is no longer required (pinned JSON numeric model).
+BOOTSTRAP_KNOWN_PRIORITIES and the old pilot backfill are not supported here.
+
+Migration before starting the updated backend:
+- Back up the deployment database, stop writers, confirm the intended database/schema.
+- From src/backend, use the existing runtime DB settings and run:
+    uv run alembic current
+    uv run alembic upgrade head
+- The chain retains 457801b6bab9 -> 5d679ba79862, then adds 8c21d9a40001.
+- Fresh databases and both versioned legacy revisions are covered by tests.
+- An existing unversioned database must be inspected and stamped to its ACTUAL
+  matching revision first; do not run initial create-table migrations blindly.
+- The earlier private memory pilot may already have chat tables and a separate
+  priority table. Do not run this migration blindly on that schema: it requires
+  a separately reviewed adoption plan. It is not the standard production baseline.
+- Historical four-feature scores remain in history, but are not relabeled or
+  backfilled as nine-feature scores without their actual OCR feature provenance.
+- The new migration's downgrade deletes chat history. Use a backup and a reviewed
+  rollback plan; a code rollback alone does not require database downgrade.
+
+Validation note updated for MS5: earlier local MS4 totals are superseded.
+Use docs/ms5/testing.md for commit/run provenance, passed versus skipped counts,
+coverage, and reproducible frozen-lock commands. Frozen-lock CI evidence now
+exists for PR #21's 7246f63 revision; this does not claim that a final merge into
+main passed. SQLite and additional PostgreSQL migration tests are documented
+separately. Real Cloud SQL migration execution still requires evidence.
+No new paid inference was performed by this documentation/validation update.
+Fresh live-composition end-to-end OCR/scoring and reserved final evaluation
+remain outstanding. No student images, references, private feature caches,
+teacher exports, credentials or prompt experiments are included.

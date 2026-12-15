@@ -1,3 +1,4 @@
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -13,13 +14,17 @@ RUN pip install --no-cache-dir uv==0.12.10
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-cache
 
+COPY .streamlit ./.streamlit
 COPY app.py ./
+COPY landing_page.py ./
 COPY core ./core
 COPY pages ./pages
 COPY mock_data ./mock_data
+COPY assets ./assets
 
 # run as a non-root user
 RUN useradd --create-home appuser
+RUN chmod -R a+rX /app/.streamlit /app/app.py /app/landing_page.py /app/core /app/pages /app/mock_data /app/assets
 USER appuser
 
 # mock data is used unless API_BASE_URL is set (e.g. -e API_BASE_URL=http://api:8000)

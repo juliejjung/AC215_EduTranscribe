@@ -5,10 +5,13 @@ from pydantic import BaseModel
 
 
 # Writing task types, matching the instrument keys from the data processor
+
 class Instrument(str, Enum):
     BEAVER = "BEAVER"
     TEWL = "TEWL"
     WIAT = "WIAT"
+    ONEDAY = "ONEDAY"
+    PETS = "PETS"
 
 
 # Status of the AI transcription/interpretation step
@@ -40,6 +43,9 @@ class Submission(BaseModel):
     # AI output (None until the AI step is completed)
     ai_transcription: str | None = None
     ai_interpretation: str | None = None
+
+    # Backend score is tied to the current original OCR run.
+    priority_assessment: dict | None = None
 
     # teacher review (None until a review is saved)
     teacher_transcription: str | None = None

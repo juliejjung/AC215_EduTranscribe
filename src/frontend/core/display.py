@@ -11,20 +11,22 @@ INSTRUMENT_LABELS = {
     Instrument.BEAVER: "Beaver",
     Instrument.TEWL: "TEWL",
     Instrument.WIAT: "WIAT",
+    Instrument.ONEDAY: "One Day",
+    Instrument.PETS: "Pets",
 }
 
 AI_STATUS_LABELS = {
-    AIStatus.PENDING: "⏳ Pending",
-    AIStatus.PROCESSING: "⚙️ Processing",
-    AIStatus.COMPLETED: "✅ Completed",
-    AIStatus.FAILED: "❌ Failed",
+    AIStatus.PENDING: "Not transcribed",
+    AIStatus.PROCESSING: "Transcribing",
+    AIStatus.COMPLETED: "Transcribed",
+    AIStatus.FAILED: "Needs retry",
 }
 
 REVIEW_STATUS_LABELS = {
     ReviewStatus.NOT_REVIEWED: "Not reviewed",
     ReviewStatus.APPROVED: "Approved",
     ReviewStatus.EDITED: "Edited",
-    ReviewStatus.FLAGGED: "🚩 Flagged",
+    ReviewStatus.FLAGGED: "Follow-up",
 }
 
 
@@ -75,3 +77,28 @@ def thumbnail_data_uri(
     encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
 
     return f"data:image/png;base64,{encoded}"
+
+def latest_review_priority(runs: list[dict]) -> dict | None:
+    """Return priority data for the newest completed OCR run."""
+
+    latest = next(
+        (run for run in runs if run.get("status") == "completed"),
+        None,
+    )
+
+    if latest is None:
+        return None
+
+    if (
+        latest.get("priority_flag") is None
+        or latest.get("priority_score") is None
+    ):
+        return None
+
+    return {
+        "priority_score": float(latest["priority_score"]),
+        "priority_flag": bool(latest["priority_flag"]),
+        "priority_model_version": latest.get(
+            "priority_model_version"
+        ),
+    }

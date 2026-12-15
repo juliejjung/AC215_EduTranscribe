@@ -11,6 +11,7 @@ class CompositionSample:
     image_paths: list[Path]
     verbatim_text: str
     preprocessing_version: str
+    adult_translation_text: str | None = None
 
 
 def load_manifest(
@@ -114,6 +115,7 @@ def load_manifest(
                     image_paths=image_paths,
                     verbatim_text=reference,
                     preprocessing_version=row["preprocessing_version"],
+                    adult_translation_text=row.get("adult_translation_text") or None,
                 )
             )
 
