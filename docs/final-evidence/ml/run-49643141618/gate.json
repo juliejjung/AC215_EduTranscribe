@@ -1,0 +1,42 @@
+{
+  "accepted": true,
+  "checks": {
+    "training_selection_compatible": true,
+    "fixed_classification_threshold": true,
+    "recall": true,
+    "review_fraction": true,
+    "positive_student_groups": true,
+    "export_equivalence": true
+  },
+  "failed_checks": [],
+  "scope": "development validation only; not independent final-test or production approval",
+  "production_approved": false,
+  "model_sha256": "9dfa2d7f0decb62772b480701faa08b162dc70596d626560cac61aa0cc4f3b84",
+  "provenance": {
+    "data_sha256": "69174b887e5efdbbc016459c5c5ac753f48902a72f8ff3f080681de98f4f1c53",
+    "contract_sha256": "95bab070265749f7ac2d57b8ad4aa53c3227406f7f568d1036ef61d4e9a49a3d",
+    "code_commit": "54ca0f2966276474a58daa405c872d482d20dc57",
+    "source_sha256": {
+      "pipeline.py": "b500d8de749506e25901f3c7c9b402c2fc3f2018ad09b018506bf81876c715b8",
+      "serving_export.py": "0fab5b1344cdfb15b5d076cacd5d0b864d28baa9af54e3e345c4784c27dd5d9c",
+      "training_selection.py": "d98d646ec0e79049fe204f4879991c781633b0dc51def2623ea4f63ce6e051a9",
+      "train_priority.py": "2ce11dd103078f46bac09e343b619a7e04271b1bb8f882bde280dfa9a4b9522f",
+      "feature_schema.json": "b96b9cbe6dcb67cb3619f6a328426aaf1f10040def1993e87d0a4979c66dc36c"
+    },
+    "policy_sha256": "1268752471a113b2329215bd69c2680238dc770673679179fd246113244f0d94"
+  },
+  "policy": {
+    "scope": "development validation only; not independent final-test or production approval",
+    "recipe": "new_nine_feature_logistic",
+    "decision_threshold": 0.5,
+    "min_recall": 0.8,
+    "max_review_fraction": 0.4,
+    "min_positive_student_groups": 10,
+    "max_export_probability_error": 1e-10
+  },
+  "verification": {
+    "rows_checked": 455,
+    "max_probability_absolute_difference": 3.3306690738754696e-16,
+    "decision_disagreements_at_0_5": 0
+  }
+}

@@ -45,8 +45,13 @@ PostgreSQL result does **not** establish real Cloud SQL validation.
 4. Save the code commit, Cloud SQL instance/database identity (no credentials),
    proxy/connectivity version, and the test output/JUnit report. Confirm **three
    passed**, not three skipped. Review the evidence before publishing it.
-5. Add a link to that reviewed evidence in the MS5 evidence index. Until then,
-   the original real-Cloud-SQL grading concern remains open.
+5. Add a link to that reviewed evidence in the MS5 evidence index.
+
+## Result (December 15, 2026)
+
+Run on instance `ac215-postgres`, dedicated database `ac215_migration_test`,
+through the Cloud SQL Auth Proxy: **3 passed, 0 failed, 0 skipped** (19.75 s).
+See the [log, JUnit report and summary](../final-evidence/database/README.md).
 
 The test uses synthetic records and makes no OCR/model requests. Its teardown
 removes its disposable schemas; it never downgrades or drops existing app data.

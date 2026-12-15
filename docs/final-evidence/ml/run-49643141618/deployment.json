@@ -1,0 +1,24 @@
+{
+  "success": true,
+  "model_sha256": "9dfa2d7f0decb62772b480701faa08b162dc70596d626560cac61aa0cc4f3b84",
+  "images": {
+    "backend": "us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-backend-ml@sha256:4476ca2212444864d74ffacc1b98f38792a62b0b2bc09bb7d84fff59f694db19",
+    "frontend": "us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-frontend-ml@sha256:ca512988908849965f933b4235834a9c097cf6dca4d9bf79ee9e5ddfce3fc20f"
+  },
+  "code_commit": "54ca0f2966276474a58daa405c872d482d20dc57",
+  "namespace": "edutranscribe",
+  "runtime": {
+    "backend": {
+      "model_sha256": "9dfa2d7f0decb62772b480701faa08b162dc70596d626560cac61aa0cc4f3b84",
+      "model_id": "ms5-v5-nine-feature-logistic-candidate",
+      "score": 0.01592450518545877
+    },
+    "frontend": {
+      "model_sha256": "9dfa2d7f0decb62772b480701faa08b162dc70596d626560cac61aa0cc4f3b84",
+      "model_id": "ms5-v5-nine-feature-logistic-candidate",
+      "score": 0.01592450518545877
+    }
+  },
+  "rollback": {},
+  "scope": "GKE app runtime, not Cloud Run"
+}

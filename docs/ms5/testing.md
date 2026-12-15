@@ -1,5 +1,28 @@
 # Testing and coverage
 
+## Latest audited main CI
+
+Source: `54ca0f2966276474a58daa405c872d482d20dc57`.
+[AC215 CI 49642940517](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49642940517)
+passed all 10 jobs, including GKE deployment. Its successful completion
+automatically triggered [ML run 49643141618](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49643141618),
+which also succeeded with real runtime verification.
+
+| Suite | Passed | Skipped | Current evidence |
+| --- | ---: | ---: | --- |
+| Backend | 104 | 0 | Frozen backend CI; line coverage 85.57% |
+| Frontend | 139 | 0 | Frozen frontend CI |
+| OCR | 58 | 0 | Frozen OCR CI |
+| Preprocessing | 150 | 17 | Frozen preprocessing CI; 167 collected |
+| HTTP API integration | 9 | 0 | Exposed real backend/mock OCR in isolated containers |
+| PostgreSQL migrations | 3 | 0 | Ephemeral CI PostgreSQL schemas |
+| ML export/gate/rollback regressions | 15 | 0 | Synthetic ML workflow tests |
+
+The dedicated real Cloud SQL migration run is a separate owner-recorded
+[3-test result](../final-evidence/database/README.md). Full browser E2E and
+component suites below are historical/local checks: the current CI file no
+longer schedules those two jobs. They must not be counted as current CI jobs.
+
 ## Integrated release and validation scope
 
 The release merged through PR #23 extends **milestone4** (`755f962`) with the latest landing/workspace/annotation source, final-integration infrastructure, compact chat/touch overlay materialized into canonical source, and PR #22 documentation/CI checks.
@@ -26,8 +49,9 @@ Neither historical PR run establishes success for the new integrated candidate o
 
 ## Backend line coverage
 
-**995 / 1163 executable lines = 85.55%**, with 168 missed lines. CI enforces `--cov-fail-under=70`.
-This report covers the backend unit suite, not combined HTTP/PostgreSQL integration coverage. [Raw JSON](evidence/backend-coverage.json) lists exact missed lines.
+**996 / 1164 executable lines = 85.57%**, with 168 missed lines, from
+main CI 49642940517. The earlier local snapshot was 995/1163 =85.55%. CI enforces `--cov-fail-under=70`.
+This report covers the backend unit suite, not combined HTTP/PostgreSQL integration coverage. [Current raw JSON](evidence/final-main-backend-coverage.json) lists exact missed lines.
 
 | Module | Line coverage | Functions containing missed lines |
 | --- | ---: | --- |
@@ -36,7 +60,7 @@ This report covers the backend unit suite, not combined HTTP/PostgreSQL integrat
 | `app/database.py` | 82.04% | `get_cached_postgres_engine`, `get_sqlalchemy_engine`, `initialize_database`, `save_teacher_review`, `create_ocr_run`, `complete_ocr_run`, `fail_ocr_run`, `finalize_ocr_run`, `save_run_review`, `list_image_annotations`, `create_image_annotation`, `update_image_annotation`, `delete_image_annotation` |
 | `app/db_engine.py` | 78.38% | `create_database_engine` |
 | `app/main.py` | 82.09% | `normalize_upload`, `page_as_png`, `get_ocr_auth_headers`, `call_ocr`, `format_teacher_context`, `call_composition_ocr`, `model_info`, `read_and_check_upload`, `page_root`, `get_record`, `get_annotation_record`, `list_responses`, `response_page_image`, `to_submission`, `list_documents`, `get_document_page`, `transcribe_document`, `submit_teacher_review`, `list_annotations`, `create_annotation`, `edit_annotation`, `remove_annotation`, `create_run_review`, `list_run_reviews` |
-| `app/review_priority.py` | 96.43% | `for_submission` |
+| `app/review_priority.py` | 96.49% | `for_submission` |
 | `app/upload_checks.py` | 96.45% | `correlation`, `tesseract_available`, `read_student_ids` |
 
 These functions are partly covered or uncovered, not necessarily entirely untested. Fully covered modules are omitted.
