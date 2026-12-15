@@ -68,6 +68,16 @@ def test_training_export_and_gate_without_publishing_private_rows(accepted):
     assert len(digest) == 64 and tuple(bundle['features']) == export.FEATURES
 
 
+def test_documentation_only_commit_does_not_change_model_hash(accepted, tmp_path, monkeypatch):
+    path, data_sha, contract_sha = accepted
+    monkeypatch.setattr(pipeline.subprocess, 'check_output', lambda *a, **kw: 'another-doc-only-commit\n')
+    second = pipeline.run(path / 'input.csv', path / 'contract.json', tmp_path / 'output',
+                          data_sha, contract_sha, bootstrap_repetitions=5)
+    first = json.loads((path / 'output/gate.json').read_text())
+    assert second['model_sha256'] == first['model_sha256']
+    assert second['provenance']['code_commit'] != first['provenance']['code_commit']
+
+
 def test_input_hash_and_student_overlap_guards(accepted, tmp_path):
     path, data_sha, contract_sha = accepted
     with pytest.raises(ValueError, match='hash differs'):

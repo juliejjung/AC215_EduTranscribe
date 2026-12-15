@@ -78,12 +78,15 @@ def run(data, contract_path, output, data_sha, contract_sha, policy_path=None, *
     )}
     bundle = captured["bundle"]
     bundle["verification"] = captured["verification"]
-    bundle["training_provenance"] = {"data_sha256": data_sha, "contract_sha256": contract_sha,
-                                     "code_commit": commit, "source_sha256": source_hashes,
-                                     "policy_sha256": sha256(json.dumps(policy, sort_keys=True).encode())}
+    provenance = {"data_sha256": data_sha, "contract_sha256": contract_sha,
+                  "code_commit": commit, "source_sha256": source_hashes,
+                  "policy_sha256": sha256(json.dumps(policy, sort_keys=True).encode())}
+    # Documentation-only commits must not change otherwise identical model
+    # bytes and invalidate saved priority receipts. Track commit in gate proof.
+    bundle["training_provenance"] = {k: v for k, v in provenance.items() if k != 'code_commit'}
     model_raw = (json.dumps(bundle, indent=2, allow_nan=False) + "\n").encode()
     (output / "candidate-model.json").write_bytes(model_raw)
-    receipt = {**decision, "model_sha256": sha256(model_raw), "provenance": bundle["training_provenance"],
+    receipt = {**decision, "model_sha256": sha256(model_raw), "provenance": provenance,
                "policy": policy, "verification": captured["verification"]}
     for name, document in (("metrics.json", metrics), ("gate.json", receipt)):
         (output / name).write_text(json.dumps(document, indent=2, allow_nan=False) + "\n")
