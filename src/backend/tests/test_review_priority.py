@@ -83,3 +83,12 @@ def test_legacy_runless_writes_remove_stale_priority(app,monkeypatch):
 def test_model_matches_synthetic_vectors():
  path=Path(__file__).resolve().parents[2]/'frontend/tests/priority_synthetic_vectors.json'
  for fixture in json.loads(path.read_text()):assert abs(p.score_features(fixture['features'])-fixture['expected_score'])<1e-10
+
+
+def test_compatible_real_result_scores_by_default(app, monkeypatch):
+ client,_=app
+ monkeypatch.delenv('ENABLE_REVIEW_PRIORITY',raising=False)
+ monkeypatch.setattr(main,'call_composition_ocr',AsyncMock(return_value=result()))
+ response=client.post('/documents/new-student/transcribe')
+ assert response.status_code==200,response.text
+ assert response.json()['priority_assessment']['status']=='scored'

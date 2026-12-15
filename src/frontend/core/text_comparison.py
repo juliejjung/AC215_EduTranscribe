@@ -44,3 +44,19 @@ def compare_texts(original: str, revised: str) -> dict:
         })
 
     return {"segments": segments, "counts": counts}
+
+
+def change_hunks(original: str, revised: str, context: int = 8) -> list[dict]:
+    """Return changed passages with bounded context; omit unchanged passages."""
+    old = re.findall(r"\w+|[^\w\s]|\s+", original or "")
+    new = re.findall(r"\w+|[^\w\s]|\s+", revised or "")
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    hunks = []
+    for group in matcher.get_grouped_opcodes(context):
+        hunks.append({
+            "leading": group[0][1] > 0 or group[0][3] > 0,
+            "trailing": group[-1][2] < len(old) or group[-1][4] < len(new),
+            "segments": [{"type": tag, "original": "".join(old[i:j]), "revised": "".join(new[k:end])}
+                         for tag, i, j, k, end in group],
+        })
+    return hunks

@@ -46,12 +46,13 @@ Migration before starting the updated backend:
 - The new migration's downgrade deletes chat history. Use a backup and a reviewed
   rollback plan; a code rollback alone does not require database downgrade.
 
-Validation: backend/API 53 tests (about 86% app statement coverage), frontend 66,
-OCR 58, data processor 167. Migrations tested on fresh SQLite, both versioned
-historical schemas and a downgrade, including historical review preservation.
-Local tests used an installed Python 3.12 test environment; GitHub's frozen-lock
-CI still needs to run on the actual combined PR. No cloud deployment or new
-paid inference was performed. New migration not yet tested on real Cloud SQL.
+Validation note updated for MS5: earlier local MS4 totals are superseded.
+Use docs/ms5/testing.md for commit/run provenance, passed versus skipped counts,
+coverage, and reproducible frozen-lock commands. Frozen-lock CI evidence now
+exists for PR #21's 7246f63 revision; this does not claim that a final merge into
+main passed. SQLite and additional PostgreSQL migration tests are documented
+separately. Real Cloud SQL migration execution still requires evidence.
+No new paid inference was performed by this documentation/validation update.
 Fresh live-composition end-to-end OCR/scoring and reserved final evaluation
 remain outstanding. No student images, references, private feature caches,
 teacher exports, credentials or prompt experiments are included.

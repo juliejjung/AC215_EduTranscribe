@@ -1,0 +1,7 @@
+:host {display:block;font:inherit;color:#171717;}
+.file-links {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px;}
+a {font:inherit;font-size:15px;text-decoration:none;color:#171717;padding:10px 14px;border:1px solid #ccc;border-radius:6px;background:white;}
+a:first-child {background:#01173C;color:white;border-color:#01173C;}
+a:hover {text-decoration:underline;}
+a:focus-visible {outline:3px solid #0CD3B2;outline-offset:3px;}
+span {font-size:13px;color:#666;}

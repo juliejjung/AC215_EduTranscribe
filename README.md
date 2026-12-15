@@ -1,150 +1,171 @@
-# Human-in-the-Loop AI-Assisted Assessment of Young Learners' Writing
+# EduTranscribe — Helping Little Hands Write
 
-## Project Overview
+[![AC215 CI](https://github.com/juliejjung/AC215_EduTranscribe/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/juliejjung/AC215_EduTranscribe/actions/workflows/ci.yml)
 
-EduTranscribe helps educators review scanned handwriting from students in grades 1–3. The OCR agent returns a verbatim transcription that preserves the student's writing and a separate adult-readable interpretation. Teachers can compare both outputs with the original image, edit them, and save their review.
+EduTranscribe helps educators review young children's scanned handwriting. It
+pairs a **verbatim transcription** preserving the child's wording and spelling
+with an **adult-readable interpretation**. Teachers compare both with the scan,
+edit the text, and save their own review.
 
-## System Architecture
+**Public application:** https://ac215-frontend-ckp7xgvqsa-ue.a.run.app/
 
-![Cloud Storage feeds a preprocessing job. FastAPI loads the processed pages, calls the OCR agent, and stores OCR runs and teacher reviews in Cloud SQL. Streamlit connects teachers to FastAPI. A separate Vertex AI job trains the review-priority classifier and logs metrics to W&B.](docs/ms3/ms3-system-architecture.png)
+![EduTranscribe homepage showing two transcription versions of a synthetic sentence](docs/ms5/assets/homepage.jpg)
 
-## What Changed Since Milestone 2
+Scan this direct-link QR code to open the application:
 
-| Component | Milestone 3 update |
+<img src="docs/ms5/assets/app-qr.png" alt="QR code linking directly to the public EduTranscribe application" width="180">
+
+## Project guide
+
+- [Documentation index](docs/README.md) — current guides and milestone history
+
+- [MS5 requirements, evidence, and outstanding work](docs/ms5/evidence-index.md)
+- [Tests, coverage, and functions with missed lines](docs/ms5/testing.md)
+- [Every PR and branch checked for release inclusion](docs/ms5/integration-audit.md)
+- [Kubernetes settings and scaling evidence commands](infra/k8s/README.md)
+- [Cloud Run configuration snapshot and deployment notes](infra/cloud-run/README.md)
+- [ML workflow and model-version boundaries](docs/ms5/ml-workflow.md)
+- [PostgreSQL and real Cloud SQL migration validation](docs/ms5/cloud-sql-validation.md)
+
+PR [#23](https://github.com/juliejjung/AC215_EduTranscribe/pull/23) merged into
+`main` at `aeba17f`. Its [push CI run](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999)
+passed all 11 jobs. The badge follows `main`; the evidence index records the
+verified release and outstanding deployment work.
+
+## Use the application
+
+1. Open the public URL; the public entry point does not require Google sign-in.
+2. Choose **Get Started**, open the Writing Workspace, and select a sample.
+3. Compare the handwriting with the verbatim and adult-readable text.
+4. Correct text and add teacher notes. Save the review and reopen it to check
+   persistence. Use synthetic or authorized test records for demonstrations.
+
+The deployed MS5 interface also offers page navigation, image/PDF viewing,
+anchored comments, drawing/boxes/stickers, and an essay-scoped chatbox with
+follow-up questions and selective adoption into teacher notes. These features are included in the standard frontend source and Docker build.
+The branch/PR audit records their source revisions. Chat requires
+`ENABLE_CHAT_MEMORY=true` in frontend, backend, and OCR. Cross-document OCR
+retrieval is a separate, default-disabled feature.
+
+## Repository layout
+
+| Directory | Contents |
 | --- | --- |
-| [Data processor](src/data-processor/deploy_job.sh) | Runs on Cloud Run Jobs, processes writing samples in parallel, and writes page images and a manifest to Cloud Storage. The Docker build uses the repository-root lockfile. |
-| [OCR agent](src/ocr-agent/app/api.py) | Runs live transcription on Cloud Run. The prompt preserves visible spelling, spacing, and punctuation and omits clearly erased or crossed-out text. |
-| [FastAPI backend](src/backend/app/main.py) | Supports Cloud SQL for persistent OCR run history and teacher reviews. It sends an ID token when calling the private OCR service. |
-| [Streamlit frontend](src/frontend/pages/writing_review.py) | Supports browsing across five writing instruments, running OCR from Writing Review, and saving corrections. |
-| [Training](src/ocr-agent/training/train_review_priority.py) | Runs an offline classifier for prioritizing teacher review on Vertex AI and tracks its validation metrics in W&B. |
+| `src/` | Frontend, backend, OCR, preprocessing and shared image utilities |
+| `tests/` | Cross-service, browser and PostgreSQL integration tests |
+| `infra/` | Cloud Run configuration and Kubernetes runbooks |
+| `scripts/` | Release source audit and HTTP integration runner |
+| `docs/` | Current guides, validation evidence and milestone history |
+| `data/` | DVC pointers; private datasets are excluded from Git |
 
-Saved corrections can be retrieved as context for a later OCR request. This path was tested with synthetic examples and is disabled by default. Enable it with `ENABLE_OCR_RETRIEVAL=true` in an approved test environment.
+## Architecture
 
-## Running the Application Locally
+![Cloud Storage feeds preprocessing; FastAPI calls OCR and persists runs and reviews in Cloud SQL; Streamlit connects teachers; Vertex AI runs separate review-priority training](docs/ms3/ms3-system-architecture.png)
 
-With Docker Compose installed, create a root `.env` with `PRIVATE_OUTPUT_DIR=/absolute/path/to/processed-output`. The directory must contain `reports/agent_input_manifest.csv` and the page images referenced by the manifest.
+| Component | Source | Role |
+| --- | --- | --- |
+| Preprocessing | `src/data-processor` | Render pages, match metadata, produce manifest and quality checks |
+| OCR service | `src/ocr-agent` | Two text versions and uncertainty signals from a pretrained model |
+| Backend | `src/backend` | HTTP API, uploads, run history, reviews, annotations, priority, chat storage |
+| Frontend | `src/frontend` | Streamlit workspace and teacher review interface |
+| Priority training | `src/ocr-agent/training` | Offline classifier experiments, distinct from training the OCR foundation model |
 
-```bash
-docker compose up -d --build
-```
+Cloud Storage holds assets; Cloud SQL stores durable application state. The
+public demo runs on Cloud Run. The separately reported GKE deployment uses
+private ClusterIP services; complete manifests and scaling logs remain pending.
+Cloud Run deployment does not replace the MS5 Kubernetes requirements.
 
-Open [Streamlit](http://127.0.0.1:8501) or the [FastAPI documentation](http://127.0.0.1:8000/docs). Local Compose uses mock OCR and SQLite.
+## Prerequisites and local setup
 
-Run `uv run pytest -q` from `src/backend`, `src/frontend`, or `src/ocr-agent`. For preprocessing tests, run `PYTHONPATH=.. uv run pytest -q` from `src/data-processor`.
+Use Git, `uv`, Docker with Compose v2 supporting `!override`, and Tesseract for
+host-side backend tests. Backend/frontend use Python 3.12 in CI; the OCR and
+preprocessing workspace requires Python 3.13 through the root project. Keep
+committed lockfiles and use `--frozen` rather than regenerating dependencies.
 
-## Frontend Test Results
-
-The frontend test suite was executed successfully.
-
-**Test command:** `cd src/frontend && uv run pytest -q`
-
-**Result:** 47 tests passed in 7.39 seconds.
-
-
-## Cloud Deployment and Monitoring
-
-**TF demo URL and access instructions**
-
-**Demo:** https://ac215-frontend-1066449046945.us-east1.run.app
-
-The EduTranscribe demo is deployed on Google Cloud Run and protected by Google Cloud Identity-Aware Proxy (IAP).
-
-To access the demo:
-
-1. Open the URL above in a browser.
-2. Sign in using the Google account authorized for access to the application.
-3. The **Class Dashboard** will display the available writing samples.
-4. Select a completed submission to open **Writing Review**, inspect the handwriting and OCR transcription, and view the teacher-review interface.
-5. For an authorized review, save the teacher's corrections and reopen the submission to verify that they persist.
-
-If you receive a **"You don't have access"** error, verify you're using the Google account granted IAP access. Contact the project team if additional access is needed.
-
-**Note:** The demo uses restricted student writing data. Access is limited to authorized project members and teaching staff. No local installation or Cloud SDK is required.
-
-<!-- TODO(ms3): Confirm the deployed frontend service name, backend data mount, and active service revisions. -->
-
-| Service | Dockerfile | Build context | Runtime settings |
-| --- | --- | --- | --- |
-| `ac215-frontend` | `src/frontend/Dockerfile` | `src/frontend` | Port `8501`. Set `API_BASE_URL` to the backend URL and `API_AUTH_MODE=google` for the private backend. |
-| `ac215-backend` | `src/backend/Dockerfile` | `src/backend` | Uses Cloud Run's `PORT`. Set `DATA_OUTPUT_DIR` to the processed-data mount and configure `OCR_SERVICE_URL` and `OCR_AUTH_AUDIENCE`. Set `UPLOAD_DIR` to a writable mount of the processed bucket's `uploads/` folder (`mount-options="only-dir=uploads;implicit-dirs"`) to save scans uploaded from the app; the backend service account may write only under `uploads/`. For Cloud SQL, set `INSTANCE_UNIX_SOCKET`, `DB_USER`, and `DB_NAME`, and inject `DB_PASSWORD` from Secret Manager. |
-| `ac215-ocr` | `src/ocr-agent/Dockerfile` | Repository root (`.`) | Port `8001`. Set `OCR_MODE=live` and `OCR_MODEL=gpt-6.1-terra`, and inject `OPENAI_API_KEY` from Secret Manager. |
-
-## Frontend Authentication
-
-The Streamlit frontend uses a dedicated Google Cloud service account to securely communicate with the private FastAPI backend.
-
-- **Frontend Service Account:** `ac215-frontend-sa@sturdy-sentry-513821-e4.iam.gserviceaccount.com`
-- **Authentication:** Google ID tokens
-- **Backend Authorization:** The frontend service account is granted the `roles/run.invoker` role on the backend Cloud Run service.
-
-This configuration allows the frontend to make authenticated requests to the backend without making the backend publicly accessible.
-
-To redeploy an existing service, run the following from the repository root with Docker and authenticated Artifact Registry access. Set `DOCKERFILE` and `BUILD_CONTEXT` for the service above, and use a new tag in `IMAGE_URI`. Verify the new revision before assigning it traffic in Cloud Run. [Cloud Run deployment guide](https://docs.cloud.google.com/run/docs/deploying)
+For a synthetic frontend-only preview, leave `API_BASE_URL` unset:
 
 ```bash
-docker buildx build --platform linux/amd64 --push \
-  -f "$DOCKERFILE" -t "$IMAGE_URI" "$BUILD_CONTEXT"
-gcloud run deploy "$SERVICE" --image "$IMAGE_URI" --no-traffic \
-  --project "$PROJECT_ID" --region "$REGION"
+cd src/frontend
+uv run --frozen --group dev streamlit run app.py
 ```
 
-In Google Cloud Console, open **Cloud Run → service → Logs**. Inspect HTTP status, latency, and container errors. For preprocessing, use the Cloud Run Job's **Executions** view. [Cloud Run logging guide](https://docs.cloud.google.com/run/docs/logging)
+Open http://localhost:8501. The mock client uses synthetic data and no paid model
+requests. This preview reflects the checked-out frontend version.
 
-## Error Monitoring and Alerting
-
-Google Cloud Logging is used to inspect application logs and troubleshoot runtime errors. Google Cloud Monitoring is configured to detect backend server errors through a log-based alert policy.
-
-**Alert policy configuration:**
-
-| Setting | Configuration |
-| --- | --- |
-| Policy name | `ac215-backend-5xx-log-alert` |
-| Monitored errors | HTTP 5xx errors, including 503 |
-| Notification channel | Email |
-| Notification frequency | Once per hour |
-| Auto-close duration | 7 days |
-
-The alert policy helps the team identify backend server errors and receive email notifications when matching errors occur.
-
-
-## Preprocessing Workflow
-
-The Cloud Run Job groups PDF pages by composition, renders them to PNG, matches student metadata, and writes the images and `reports/agent_input_manifest.csv` to the processed bucket. From the repository root, run the script below in the configured team project. The job uses the raw and processed Cloud Storage buckets as mounted volumes.
+For the local multi-service app, from the repository root:
 
 ```bash
-bash src/data-processor/deploy_job.sh --execute
+touch .env
+docker compose up -d --build frontend backend ocr-agent
 ```
 
-## OCR API
+Open http://localhost:8501 or backend documentation at http://localhost:8000/docs.
+Compose uses mock OCR and a local SQLite volume. It starts without a private
+manifest; upload a synthetic scan to exercise the workflow. For authorized
+existing data, set `PRIVATE_OUTPUT_DIR` to a directory containing
+`reports/agent_input_manifest.csv` and referenced page images. Preprocessing also
+requires the private PDF and student metadata mounts defined in Compose.
 
-| Endpoint | Input and output |
-| --- | --- |
-| OCR `POST /transcribe-composition` | Multipart `files` in page order, up to 10 images. Returns JSON with `verbatim`, `adult_readable`, `description`, `uncertain_spans`, `notes`, and `needs_review`. |
-| Backend `POST /uploads` | Multipart `file` (PDF, PNG, JPEG or WEBP), `student_id` (6 digits), `instrument`, and optional `force`. Runs the scan checks, saves each page as a PNG under `UPLOAD_DIR/<record_id>/`, and returns the new `record_id` with the check results. Failed checks return 422 unless `force=true`. The scan is recorded in the database and then appears in `/submissions` and `/documents` after the manifest records, with status `uploaded`; transcribe it with `POST /documents/{record_id}/transcribe`. |
-| Backend `POST /documents/{record_id}/transcribe` | Reads pages for a manifest record, runs OCR, saves the result, and returns the run ID and OCR output. |
-| Backend `GET /submissions/{record_id}/runs` | Returns OCR run history for the submission. |
-| Backend `POST /runs/{run_id}/reviews` | Saves a review using JSON with `transcription`, `interpretation`, and optional `notes` and `flagged`. |
+## Testing and CI
 
-Example for an authorized Cloud Run caller using a synthetic PNG:
+[The testing report](docs/ms5/testing.md) is the single source for test counts,
+run/commit provenance, coverage, skipped tests, and gaps. Historical MS3/MS4
+counts must not be presented as results for a newer release.
 
 ```bash
-OCR_URL="https://ac215-ocr-1066449046945.us-east1.run.app"
-curl -sS -i --max-time 90 \
-  -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
-  -F 'files=@synthetic.png;type=image/png' \
-  "$OCR_URL/transcribe-composition"
+# From src/backend:
+uv run --frozen --group dev python -m pytest \
+  --cov=app --cov-report=term-missing --cov-fail-under=70 -q
 ```
 
-[OCR API tests](src/ocr-agent/tests/test_api_mock.py) · [Backend API tests](src/backend/tests/test_api.py) · [Cloud Run OCR smoke test showing HTTP 200](docs/ms3/ocr-cloud-run-smoke.png)
+`.github/workflows/ci.yml` runs backend/frontend/OCR/preprocessing unit suites,
+lint, Compose validation, synthetic HTTP API integration, PostgreSQL
+migration integration, browser regressions, full end-to-end tests and the
+release source-inclusion audit. It uploads JUnit and coverage artifacts and enforces
+70% backend line coverage. It runs on PRs and pushes to `main`,
+`integration/full-pipeline`, and `final-integration`.
 
-## Training and Evaluation
+HTTP tests use a throwaway database/upload volume and mock OCR. PostgreSQL tests
+use disposable schemas on a dedicated test database. Neither needs cloud
+credentials. This workflow does **not** implement Kubernetes auto-deployment or
+automated ML retraining/promotion.
 
-OCR transcription quality is measured against human references using character and word error rates (CER and WER). In a paired comparison of five compositions, the revised prompt reduced mean CER from 19.22% to 5.45% and mean WER from 34.05% to 22.37%. Removing erased text in one sample accounted for most of the improvement.
+## Deployment and migrations
 
-The separate review-priority classifier trained on 140 compositions in Vertex AI and was evaluated on 60. It flagged 24 compositions and found six of the nine priority cases. The existing OCR flag marked 59 and found all nine. The classifier was evaluated offline.
+The Cloud Run YAML files pin an observed December 13 baseline, not a fresh
+export of later chat-enabled revisions. Review image digests, URLs, feature
+flags, mounts, and secret references before applying them; deployment scripts
+can change cloud traffic. The frontend uses its Google service identity to call
+the private backend, which authenticates to OCR.
 
-[Reproduce the Vertex AI run and sync W&B](docs/ms3/ocr-review-training.md) · [W&B training evidence](docs/ms3/wandb-ocr-review-200.png)
+For versioned DB upgrades, from `src/backend` with the intended runtime settings:
 
-## Data Privacy
+```bash
+uv run --frozen --group dev alembic current
+uv run --frozen --group dev alembic upgrade head
+```
 
-Student PDFs, page images, manifests, databases, and credentials belong in authorized storage outside Git. Use synthetic inputs for shared demonstrations and obtain authorization before sending student data to an external model provider.
+Back up and confirm the target/schema before an application DB upgrade.
+Fresh/historical SQLite and local PostgreSQL tests are distinct from
+[the pending real Cloud SQL check](docs/ms5/cloud-sql-validation.md).
+Runtime table creation and a working UI do not establish migration success.
+
+## Known limitations and data handling
+
+- OCR can misread faint, ambiguous, or complex writing. Teachers must compare
+  the readable interpretation and verbatim output with the original scan.
+- Review priority flags transcription difficulty, not student ability or a
+  grade. Missing saved OCR features can produce **Not assessed**. Do not invent
+  features to backfill historical rows.
+- Classroom time savings and learning outcomes have not been measured.
+- Cloud SQL migration evidence, GKE manifests/scaling, main-to-GKE deployment,
+  and ML promotion remain in the evidence index as outstanding work.
+- Keep student scans, transcripts, private manifests, credentials, database
+  exports, and individual evaluation data outside Git. README figures contain
+  only a synthetic sentence and a direct-link QR code. Demonstrate with approved
+  or synthetic records.
+
+For cloud troubleshooting, inspect Cloud Logging for container failures and
+HTTP errors, then verify the exact service revision and configuration. Earlier
+MS3 training/monitoring records are historical evidence, not fresh validation
+of the current deployment.

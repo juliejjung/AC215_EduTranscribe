@@ -16,6 +16,15 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://127.0.0.1:18501").rstrip("/")
 STARTUP_TIMEOUT = float(os.getenv("E2E_STARTUP_TIMEOUT", "120"))
 
 
+@pytest.fixture(scope="session")
+def browser_type_launch_args(browser_type_launch_args):
+    """Allow a preinstalled Chromium for local runs; CI keeps Playwright defaults."""
+    executable = os.getenv("CHROMIUM_PATH")
+    if executable:
+        return {**browser_type_launch_args, "executable_path": executable}
+    return browser_type_launch_args
+
+
 def _wait_for(url: str) -> None:
     deadline = time.monotonic() + STARTUP_TIMEOUT
     last_error = None
