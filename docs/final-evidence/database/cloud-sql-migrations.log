@@ -1,0 +1,16 @@
+warning: `VIRTUAL_ENV=/Users/kseniiaburdiuzha/Desktop/ac215-integration/.venv` does not match the project environment path `.venv` and will be ignored; use `--active` to target the active environment instead
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.1.1, pluggy-1.7.0 -- /Users/kseniiaburdiuzha/Desktop/ac215-integration/src/backend/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /Users/kseniiaburdiuzha/Desktop/ac215-integration
+configfile: pyproject.toml
+plugins: cov-7.1.0, asyncio-1.4.1.post1, anyio-4.15.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 3 items
+
+../../tests/integration/test_postgres_migrations.py::test_postgres_upgrade_preserves_history_and_supports_reviews_and_chat[None] PASSED [ 33%]
+../../tests/integration/test_postgres_migrations.py::test_postgres_upgrade_preserves_history_and_supports_reviews_and_chat[457801b6bab9] PASSED [ 66%]
+../../tests/integration/test_postgres_migrations.py::test_postgres_upgrade_preserves_history_and_supports_reviews_and_chat[5d679ba79862] PASSED [100%]
+
+- generated xml file: /Users/kseniiaburdiuzha/Desktop/ac215-integration/docs/final-evidence/database/cloud-sql-migrations.xml -
+============================== 3 passed in 19.75s ==============================
