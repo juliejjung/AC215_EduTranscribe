@@ -171,10 +171,15 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     status_filter.press('ArrowDown')
                     status_filter.press('Enter')
                     status_filter.press('Escape')
+                    # Wait for the filter's result, not just an idle instant
+                    # before Streamlit has received the widget-change event.
+                    # This reviewed row is present in the old unfiltered table.
+                    expect(table.locator('tr[data-record-id="900130_BEAVER"]')).to_have_count(0)
                     expect(page.locator('[data-testid="stApp"]')).to_have_attribute('data-test-script-state','notRunning')
                     next_essay=page.get_by_role('button',name='Open Student 900140, Beaver',exact=True)
                     if not next_essay.count():
                         page.get_by_role('button',name='Load more',exact=True).click()
+                    expect(next_essay).to_have_count(1)
                     next_essay.click()
                     page.get_by_role('textbox',name='Teacher notes (optional)',exact=True).fill('Reviewed row leaves the active filter')
                     page.get_by_role('button',name='Save review',exact=True).click()

@@ -55,7 +55,7 @@ Tesseract is required for backend upload checks. Backend/frontend use Python 3.1
 
 ## Integration and browser checks
 
-CI retains the milestone4 end-to-end job and adds PR #22 HTTP API and PostgreSQL jobs. The end-to-end job now also runs synthetic workspace/handwriting browser regressions. JUnit and coverage artifacts are uploaded.
+CI retains the milestone4 end-to-end job and adds PR #22 HTTP API and PostgreSQL jobs. Synthetic workspace/handwriting browser regressions run in a separate job so they can report and be rerun without rebuilding the Docker stack. JUnit and coverage artifacts are uploaded.
 
 ```bash
 # Docker + API + browser tests; mock OCR and isolated test volumes:
