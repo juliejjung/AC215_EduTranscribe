@@ -1,48 +1,53 @@
 # ML workflow and evidence boundaries
 
-## Components that are present
+## OCR and preprocessing
 
-1. `src/data-processor/processor/main.py` and its supporting modules turn the
-   supplied PDFs and metadata into page images and an OCR manifest.
-   `src/data-processor/deploy_job.sh` submits this preprocessing job.
-2. `src/ocr-agent/app/ocr_agent.py` calls a pretrained vision-language model;
-   prompt changes are not foundation-model training.
-3. `src/ocr-agent/app/evaluate.py` computes OCR error against references.
-4. `src/ocr-agent/training/train_review_priority.py` trains and evaluates an
-   offline **four-feature** logistic-regression review-priority classifier.
-   Its CLI accepts local/GCS feature CSV input, a seed, a validation fraction,
-   and an output destination. It writes `model.joblib` and `metrics.json`,
-   including a data hash, feature order, split sizes, precision, recall, F1,
-   confusion matrix, and an OCR-flag baseline. Optional W&B output is offline.
-5. `src/ocr-agent/training/submit_review_training_200.sh` submits training to
-   Vertex AI. [The MS3 report](../ms3/ocr-review-training.md) records the
-   140-training/60-validation experiment and links its W&B evidence.
-6. The current backend instead loads a pinned **nine-feature** numeric model
-   through `src/backend/app/review_priority.py`. The score cutoff is `0.5`;
-   the high-error training label in the older experiment is CER >= 15%.
+`src/data-processor/processor/main.py` prepares document pages and metadata;
+`src/ocr-agent/app/ocr_agent.py` calls a pretrained vision-language model;
+`app/evaluate.py` measures OCR error. Prompt updates are not foundation-model
+training. New feature-table versions still require upstream authorized OCR and
+reference-label preparation; the training pipeline does not spend inference
+credits or create labels from teacher edits.
 
-These are distinct model versions. The older four-feature training artifact
-must not be promoted into the nine-feature serving path without compatible
-training/export and evaluation. A classification cutoff of 0.5 is also **not**
-a deployment acceptance threshold.
+## Classifier versions
 
-## Not yet demonstrated in this branch
+- The historical MS3 four-feature trainer remains in
+  `src/ocr-agent/training/train_review_priority.py`, with its original Vertex
+  submission script and [historical report](../ms3/ocr-review-training.md).
+- PR #28 restored the original nine-feature comparison code in
+  `src/ocr-agent/training/nine_feature/`. The app serves a nine-feature numeric
+  logistic model; four-feature and random-forest artifacts are incompatible.
+- The new `pipeline.py` uses private, hash-checked feature/contract inputs,
+  training-only grouped OOF parameter selection, original model comparison,
+  exact affine JSON export, and a configurable development gate. Per-record
+  outputs remain temporary and are not uploaded as CI artifacts.
 
-- An automated new-data or code-change trigger joining preprocessing,
-  compatible training, and evaluation into one pipeline.
-- A documented, enforced deployment gate with agreed metrics and thresholds.
-- A successful run that deploys an accepted model to the serving path.
+## Acceptance, triggers and promotion
 
-The ML owner should supply the compatible training/export entry point, the
-approved evaluation dataset/version, and acceptance thresholds before adding
-automated promotion. This audit does not invent thresholds, relabel historical
-experiments, or retrain using restricted data. If the project-specific use of
-a pretrained OCR model changes the intended MS5 workflow, discuss that scope
-with the TF and document the agreed interpretation.
+[The runbook](ml-pipeline-runbook.md) documents the owner-confirmed demo gate:
+recall >=80%, review fraction <=40%, at least 10 positive validation students,
+and probability/decision parity. Classification remains at 0.5; this is distinct
+from model acceptance. The initial 30% workload gate rejected the existing
+model. The change to 40% was made after observing development results and must
+not be represented as independent final-test validation.
 
-## Evidence to attach before marking complete
+`.github/workflows/ml-priority.yml` runs synthetic tests on ML PRs. Once cloud
+permissions, private input versions and `ENABLE_ML_PIPELINE=true` are configured,
+successful main CI and `priority-data-ready` events trigger retraining, gating,
+and accepted-model GKE promotion. The upstream feature-data publication job
+must issue the new-data event; bare GCS uploads are not automatically bridged.
 
-Record the input-data hash, code commit, training job/run URL, aggregate metrics,
-acceptance decision, exported model hash/feature order, and deployed version.
-Include an example rejected candidate to demonstrate the gate. Keep individual
-student records, references, and credentials outside the public repository.
+Accepted models trigger fresh immutable frontend/backend image builds and a
+model ConfigMap rollout. Running container model hashes and synthetic scores
+are checked, and failed deployments attempt rollback. Rejected candidates
+never deploy. Cloud Run is unaffected. The serving default is unchanged until
+an accepted real promotion explicitly configures the new expected model SHA.
+
+## Completion evidence
+
+A real successful Actions run with `deployment.json.success=true`, source SHA,
+model/input hashes, image digests and both runtime verification results is
+required before marking automatic deployment complete. See
+[ML evidence](../final-evidence/ml/README.md). Local tests, gate acceptance and
+a workflow file are not cloud deployment evidence. Real credentials/IAM/RBAC
+setup and the successful run are still required.

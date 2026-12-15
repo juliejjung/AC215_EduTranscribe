@@ -127,8 +127,9 @@ release source-inclusion audit. It uploads JUnit and coverage artifacts and enfo
 
 HTTP tests use a throwaway database/upload volume and mock OCR. PostgreSQL tests
 use disposable schemas on a dedicated test database. Neither needs cloud
-credentials. This workflow does **not** implement Kubernetes auto-deployment or
-automated ML retraining/promotion.
+credentials. The separate [ML pipeline](docs/ms5/ml-pipeline-runbook.md) adds opt-in
+retraining, acceptance checks and GKE model promotion. Its real deployment
+evidence must be recorded separately from unit-test success.
 
 ## Deployment and migrations
 

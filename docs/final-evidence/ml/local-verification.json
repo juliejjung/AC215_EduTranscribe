@@ -1,0 +1,11 @@
+{
+  "code_commit": "08e82fd217c25dee28571e09433783092de51d0d",
+  "training_dependency": "scikit-learn==1.6.1, numpy==2.2.6, scipy==1.15.3, joblib==1.5.1",
+  "ML_tests_passed": 15,
+  "backend_tests_passed": 104,
+  "frontend_tests_passed": 139,
+  "pre_commit": "passed",
+  "new_ocr_requests": 0,
+  "new_cloud_deployments": 0,
+  "real_GKE_deployment": "still pending"
+}
