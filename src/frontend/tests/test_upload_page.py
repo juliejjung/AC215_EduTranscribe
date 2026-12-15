@@ -97,7 +97,7 @@ def test_upload_page_is_in_navigation(monkeypatch):
     at = open_upload(monkeypatch)
 
     assert not at.exception
-    assert at.title[0].value == "⬆️ Upload Scan"
+    assert at.title[0].value == "Upload Scan"
     assert [i.value for i in at.info] == ["Choose a PDF or image to begin."]
     assert check_button(at).disabled
 
@@ -207,8 +207,9 @@ def test_mock_mode_upload_opens_in_writing_review(monkeypatch):
     assert not at.exception
     record_id = at.session_state["selected_record_id"]
     assert record_id.startswith("upload-mock-")
-    assert at.title[0].value == "📝 Student 101018 · TEWL"
-    assert "AI output is not available yet" in at.info[0].value
+    assert at.title[0].value == "Student 101018 · TEWL"
+    assert button(at, "Transcribe writing")
+    assert not at.info
 
 
 def test_upload_instructions_are_available(monkeypatch):
@@ -231,8 +232,8 @@ def test_passing_scan_shows_every_check(monkeypatch):
     check_button(at).click().run()
 
     text = checklist_text(at)
-    assert "✅ **No damaged pages**" in text
-    assert "✅ **Student ID matches** — read 101018 on page 1" in text
+    assert '<span class="workspace-badge workspace-badge--done">Ready</span> **No damaged pages**' in text
+    assert '<span class="workspace-badge workspace-badge--done">Ready</span> **Student ID matches** — read 101018 on page 1' in text
 
 
 def test_failed_scan_checklist_marks_the_failure(monkeypatch):
@@ -240,12 +241,13 @@ def test_failed_scan_checklist_marks_the_failure(monkeypatch):
     check_button(at).click().run()
 
     text = checklist_text(at)
-    assert "✅ **No damaged pages**" in text
-    assert "❌ **Student ID matches** — label reads 101030, expected 101018" in text
+    assert '<span class="workspace-badge workspace-badge--done">Ready</span> **No damaged pages**' in text
+    assert '<span class="workspace-badge workspace-badge--retry">Needs attention</span> **Student ID matches** — label reads 101030, expected 101018' in text
 
 
 def test_mock_mode_checklist_says_nothing_was_checked(monkeypatch):
     at = fill(upload(open_upload(monkeypatch), name="scan.png", content=b"png", mime="image/png"))
     check_button(at).click().run()
 
-    assert "➖ **No damaged pages** — not checked in mock mode" in checklist_text(at)
+    assert ('<span class="workspace-badge workspace-badge--neutral">Not checked</span> '
+            '**No damaged pages** — not checked in mock mode') in checklist_text(at)
