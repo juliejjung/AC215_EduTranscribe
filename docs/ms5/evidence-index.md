@@ -15,6 +15,10 @@ and [real ML rollout 49629417998](https://github.com/juliejjung/AC215_EduTranscr
 The original source audit below remains a historical snapshot; the archived
 [ML proof](../final-evidence/ml/README.md) records the newer deployed version.
 
+See the [final submission audit](final-submission-audit.md) for the latest
+main CI counts, code-triggered ML proof, remaining source reconciliation and
+submission checklist.
+
 ## Release identity and source coverage
 
 - Requested baseline: **milestone4**, `755f962cf30a2d39a7839724640589b1d52e3651`,
