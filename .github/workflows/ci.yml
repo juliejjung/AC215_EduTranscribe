@@ -139,3 +139,77 @@ jobs:
 
       - name: Validate Compose configuration
         run: docker compose config --quiet
+
+  deploy-gke:
+    name: Deploy to GKE
+    runs-on: ubuntu-latest
+
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    needs:
+      - lint
+      - backend
+      - frontend
+      - ocr-agent
+      - data-processor
+      - docker-config
+
+    permissions:
+      contents: read
+      id-token: write
+
+    concurrency:
+      group: ac215-gke-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: sturdy-sentry-513821-e4
+          workload_identity_provider: projects/1066449046945/locations/global/workloadIdentityPools/ac215-github/providers/github
+          service_account: ac215-gke-deployer@sturdy-sentry-513821-e4.iam.gserviceaccount.com
+
+      - name: Get GKE credentials
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          project_id: sturdy-sentry-513821-e4
+          cluster_name: ac215-ms5
+          location: us-east1
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Validate Kubernetes manifests
+        run: |
+          kubectl apply --dry-run=server \
+            -f infra/k8s/ac215-backend-deployment.yaml \
+            -f infra/k8s/ac215-frontend-deployment.yaml \
+            -f infra/k8s/ac215-ocr-deployment.yaml \
+            -f infra/k8s/ac215-backend-service.yaml \
+            -f infra/k8s/ac215-frontend-service.yaml \
+            -f infra/k8s/ac215-ocr-service.yaml
+
+      - name: Deploy to GKE
+        run: |
+          kubectl apply \
+            -f infra/k8s/ac215-backend-deployment.yaml \
+            -f infra/k8s/ac215-frontend-deployment.yaml \
+            -f infra/k8s/ac215-ocr-deployment.yaml \
+            -f infra/k8s/ac215-backend-service.yaml \
+            -f infra/k8s/ac215-frontend-service.yaml \
+            -f infra/k8s/ac215-ocr-service.yaml
+
+      - name: Verify rollouts
+        run: |
+          for name in ac215-backend ac215-frontend ac215-ocr; do
+            kubectl rollout status deployment/"$name" \
+              -n edutranscribe \
+              --timeout=300s
+          done
+
+          kubectl get deployments,pods,services \
+            -n edutranscribe
