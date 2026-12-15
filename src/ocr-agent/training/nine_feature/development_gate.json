@@ -1,0 +1,9 @@
+{
+  "scope": "development validation only; not independent final-test or production approval",
+  "recipe": "new_nine_feature_logistic",
+  "decision_threshold": 0.5,
+  "min_recall": 0.8,
+  "max_review_fraction": 0.4,
+  "min_positive_student_groups": 10,
+  "max_export_probability_error": 1e-10
+}

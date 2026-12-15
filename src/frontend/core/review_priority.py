@@ -4,13 +4,14 @@ from functools import lru_cache
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 FEATURES = ('page_count', 'ocr_character_count', 'uncertain_span_count', 'ocr_needs_review',
             'ocr_word_count', 'uncertainty_per_100_characters', 'unclear_marker_count',
             'adult_character_count', 'adult_to_verbatim_length_ratio')
 DATA = Path(__file__).parent/'priority_data'
-MODEL_SHA = 'd61fb30ba67f7462104efb591cd3eff07c9b260a1cbc69ccdf0ac981489f76f9'
+MODEL_SHA = os.getenv('REVIEW_PRIORITY_MODEL_SHA256', 'd61fb30ba67f7462104efb591cd3eff07c9b260a1cbc69ccdf0ac981489f76f9')
 FEATURES_SHA = '2302e20ff5b96830462469e5c1491843c90592954b45ee184231749c4513b648'
 HIGH = 'High priority'
 STANDARD = 'Standard priority'

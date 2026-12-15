@@ -97,7 +97,7 @@ def estimator(recipe):
     return make_pipeline(VarianceThreshold(),StandardScaler(),LogisticRegression(solver='liblinear',class_weight='balanced',random_state=216))
 
 
-def fit_compare(rows,out,*,contract=None,minimum_positive_groups=10,bootstrap_repetitions=1000):
+def fit_compare(rows,out,*,contract=None,minimum_positive_groups=10,bootstrap_repetitions=1000,model_callback=None,estimator_factory=estimator):
     audit=validate_rows(rows,contract)
     if audit['train']['positive_student_groups']<minimum_positive_groups or audit['train']['negative_student_groups']<2:
         raise ValueError('Too few positive training student groups; collect more data before fitting (minimum 10 by default).')
@@ -119,9 +119,9 @@ def fit_compare(rows,out,*,contract=None,minimum_positive_groups=10,bootstrap_re
         x=np.array([[float(r[k]) for k in names] for r in tr]);xv=np.array([[float(r[k]) for k in names] for r in va]);oof=np.full(len(tr),np.nan)
         for a,b in splits:
             assert not set(groups[a])&set(groups[b])
-            model=estimator(recipe);model.fit(x[a],y[a]);oof[b]=model.predict_proba(x[b])[:,1]
+            model=estimator_factory(recipe);model.fit(x[a],y[a]);oof[b]=model.predict_proba(x[b])[:,1]
         assert np.isfinite(oof).all()
-        model=estimator(recipe);model.fit(x,y);scores=model.predict_proba(xv)[:,1]
+        model=estimator_factory(recipe);model.fit(x,y);scores=model.predict_proba(xv)[:,1]
         policy=policies(y,oof);ap=float(average_precision_score(y,oof))
         metrics={'features':names,'training_oof_average_precision':ap,'threshold_source':'training grouped OOF only','policies':{},
           'validation_average_precision':float(average_precision_score(yv,scores)) if yv.sum() else None,
@@ -147,6 +147,8 @@ def fit_compare(rows,out,*,contract=None,minimum_positive_groups=10,bootstrap_re
         for r,score in zip(va,scores):predictions.append({'model':recipe,'record_id':r['record_id'],'student_id':r['student_id'],'label':r['priority_review_label'],'score':float(score)})
         artifact={'model':model,'feature_names':names,'prompt_version':'v5','label_cutoff':.15,'memory_profile':'off during data collection','decision_threshold':None,'candidate_thresholds':policy,'deployment_ready':False}
         joblib.dump(artifact,out/(recipe+'.joblib'))
+        if model_callback is not None:
+            model_callback(recipe,model,names)
         if ap>best_ap:best_ap=ap;best=recipe
     result['selected_by_training_oof']=best
     (out/'model.joblib').write_bytes((out/(best+'.joblib')).read_bytes())

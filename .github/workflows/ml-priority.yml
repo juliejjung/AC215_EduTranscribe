@@ -1,0 +1,150 @@
+name: Review priority ML
+
+on:
+  pull_request:
+    paths:
+      - 'src/ocr-agent/training/nine_feature/**'
+      - 'tests/ml/**'
+      - '.github/workflows/ml-priority.yml'
+      - 'src/backend/app/review_priority.py'
+      - 'src/frontend/core/review_priority.py'
+      - 'scripts/*ml*'
+      - 'infra/k8s/rbac/github-deployer.yaml'
+  workflow_run:
+    workflows: ['AC215 CI']
+    types: [completed]
+    branches: [main]
+  repository_dispatch:
+    types: [priority-data-ready]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TRAINING: src/ocr-agent/training/nine_feature
+
+jobs:
+  validate:
+    name: ML export and gate regressions (synthetic)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install training and test dependencies
+        run: pip install -r "$TRAINING/requirements.txt" pytest
+      - name: Check parity, acceptance, rejection and runtime rollback
+        run: python -m pytest tests/ml -q --junitxml=artifacts/ml-tests.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ml-tests
+          path: artifacts/ml-tests.xml
+
+  retrain-and-deploy:
+    name: Private training, gate and GKE promotion
+    needs: validate
+    if: >-
+      vars.ENABLE_ML_PIPELINE == 'true' &&
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    concurrency:
+      group: ac215-gke-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Require current main and configured private inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DATA_URI: ${{ vars.ML_DATA_URI }}
+          CONTRACT_URI: ${{ vars.ML_CONTRACT_URI }}
+          DATA_SHA: ${{ vars.ML_DATA_SHA256 }}
+          CONTRACT_SHA: ${{ vars.ML_CONTRACT_SHA256 }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+          test "$(gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --event push --status success --json databaseId --jq length)" -gt 0
+          test -n "$DATA_URI" && test -n "$CONTRACT_URI"
+          test -n "$DATA_SHA" && test -n "$CONTRACT_SHA"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r "$TRAINING/requirements.txt"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: sturdy-sentry-513821-e4
+          workload_identity_provider: projects/1066449046945/locations/global/workloadIdentityPools/ac215-github/providers/github
+          service_account: ac215-gke-deployer@sturdy-sentry-513821-e4.iam.gserviceaccount.com
+      - name: Retrain on approved version; stop rejected models before deployment
+        id: gate
+        env:
+          DATA_URI: ${{ vars.ML_DATA_URI }}
+          CONTRACT_URI: ${{ vars.ML_CONTRACT_URI }}
+          DATA_SHA: ${{ vars.ML_DATA_SHA256 }}
+          CONTRACT_SHA: ${{ vars.ML_CONTRACT_SHA256 }}
+        run: |
+          set +e
+          python "$TRAINING/pipeline.py" --data "$DATA_URI" --contract "$CONTRACT_URI" \
+            --data-sha256 "$DATA_SHA" --contract-sha256 "$CONTRACT_SHA" \
+            --output artifacts/ml
+          result=$?
+          set -e
+          if [ "$result" -eq 2 ]; then
+            echo 'accepted=false' >> "$GITHUB_OUTPUT"
+            echo 'Candidate rejected; existing deployment retained.' >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$result" -eq 0 ]; then
+            echo 'accepted=true' >> "$GITHUB_OUTPUT"
+          else
+            exit "$result"
+          fi
+      - uses: google-github-actions/setup-gcloud@v3
+        if: steps.gate.outputs.accepted == 'true'
+      - name: Build immutable application images only after acceptance
+        if: steps.gate.outputs.accepted == 'true'
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+          gcloud auth configure-docker us-east1-docker.pkg.dev --quiet
+          for component in backend frontend; do
+            image="us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-${component}-ml:${GITHUB_SHA}-${GITHUB_RUN_ID}"
+            docker build -t "$image" "src/$component"
+            docker push "$image"
+            docker inspect --format '{{index .RepoDigests 0}}' "$image" > "artifacts/ml/$component-image.txt"
+          done
+      - uses: google-github-actions/get-gke-credentials@v3
+        if: steps.gate.outputs.accepted == 'true'
+        with:
+          project_id: sturdy-sentry-513821-e4
+          cluster_name: ac215-ms5
+          location: us-east1
+      - uses: azure/setup-kubectl@v4
+        if: steps.gate.outputs.accepted == 'true'
+      - name: Promote, verify loaded model in both apps, or roll back
+        if: steps.gate.outputs.accepted == 'true'
+        run: |
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+          python "$TRAINING/deploy_gke.py" --output artifacts/ml \
+            --backend-image "$(cat artifacts/ml/backend-image.txt)" \
+            --frontend-image "$(cat artifacts/ml/frontend-image.txt)"
+      - name: Upload aggregate evidence and numeric artifact only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-pipeline-evidence
+          path: |
+            artifacts/ml/candidate-model.json
+            artifacts/ml/metrics.json
+            artifacts/ml/gate.json
+            artifacts/ml/deployment.json
+            artifacts/ml/*-image.txt
+          if-no-files-found: warn

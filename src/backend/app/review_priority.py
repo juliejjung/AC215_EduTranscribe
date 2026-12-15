@@ -3,8 +3,9 @@ from functools import lru_cache
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
-MODEL_SHA='d61fb30ba67f7462104efb591cd3eff07c9b260a1cbc69ccdf0ac981489f76f9'
+MODEL_SHA=os.getenv('REVIEW_PRIORITY_MODEL_SHA256','d61fb30ba67f7462104efb591cd3eff07c9b260a1cbc69ccdf0ac981489f76f9')
 V5_SHA='bdd78ef782ebf6a1b2d031726faa833f775beb887fa665a064cb3110b458f3d6'
 USER_SHA='03441a18496d7ddb004334565edc308b989254379066c8ca78c819553078ee9b'
 FEATURES=('page_count','ocr_character_count','uncertain_span_count','ocr_needs_review','ocr_word_count','uncertainty_per_100_characters','unclear_marker_count','adult_character_count','adult_to_verbatim_length_ratio')
@@ -39,7 +40,7 @@ def score_features(features):
 
 def from_features(features,literal,adult,page_count,origin='live_ocr_response'):
  score=score_features(features)
- return {'status':'scored','reason':None,'score':score,'threshold':.5,'model_id':'ms4-v5-nine-feature-logistic','model_sha256':MODEL_SHA,'features':features,'page_count':page_count,'verbatim_sha256':text_hash(literal),'adult_readable_sha256':text_hash(adult),'origin':origin,'profile':{'prompt_version':'v5','system_prompt_sha256':V5_SHA,'user_prompt_sha256':USER_SHA,'model':'gpt-6.1-terra','cross_document_memory':False}}
+ return {'status':'scored','reason':None,'score':score,'threshold':.5,'model_id':load_model()['model_id'],'model_sha256':MODEL_SHA,'features':features,'page_count':page_count,'verbatim_sha256':text_hash(literal),'adult_readable_sha256':text_hash(adult),'origin':origin,'profile':{'prompt_version':'v5','system_prompt_sha256':V5_SHA,'user_prompt_sha256':USER_SHA,'model':'gpt-6.1-terra','cross_document_memory':False}}
 
 def assess_result(page_count,result,*,enabled,memory_enabled):
  base={'status':'not_scored','reason':'priority_disabled','score':None,'page_count':page_count,'origin':'live_ocr_response'}

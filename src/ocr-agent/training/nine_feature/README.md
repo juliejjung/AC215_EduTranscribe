@@ -20,3 +20,11 @@ These private inputs are intentionally excluded from Git.
 
 The script exports model candidates and metrics. It does not automatically
 deploy a model or replace the application's pinned serving model.
+
+## Automated evaluation, export and promotion
+
+`pipeline.py` adds training-only parameter selection, an exact numeric JSON
+export and a development acceptance gate. `deploy_gke.py` promotes accepted
+artifacts and verifies loaded models, with rollback on failure. The optional
+callback/factory arguments in `train_priority.py` preserve its original default
+behavior. See [the setup and evidence runbook](../../../../docs/ms5/ml-pipeline-runbook.md).

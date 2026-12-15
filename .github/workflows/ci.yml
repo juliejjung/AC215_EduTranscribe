@@ -334,6 +334,17 @@ jobs:
 
       - name: Deploy to GKE
         run: |
+          # After ML promotion, preserve its code/model pair. The ML workflow
+          # redeploys accepted candidates after this entire CI run succeeds.
+          model_sha=$(kubectl get deployment ac215-backend -n edutranscribe \
+            -o jsonpath='{.spec.template.metadata.annotations.edutranscribe/model-sha256}')
+          if [ -n "$model_sha" ]; then
+            kubectl apply \
+              -f infra/k8s/ac215-ocr-deployment.yaml \
+              -f infra/k8s/ac215-backend-service.yaml \
+              -f infra/k8s/ac215-frontend-service.yaml \
+              -f infra/k8s/ac215-ocr-service.yaml
+          else
           kubectl apply \
             -f infra/k8s/ac215-backend-deployment.yaml \
             -f infra/k8s/ac215-frontend-deployment.yaml \
@@ -341,6 +352,7 @@ jobs:
             -f infra/k8s/ac215-backend-service.yaml \
             -f infra/k8s/ac215-frontend-service.yaml \
             -f infra/k8s/ac215-ocr-service.yaml
+          fi
 
       - name: Verify rollouts
         run: |
