@@ -156,7 +156,7 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     page.get_by_role('button',name='View full page',exact=True).click()
                     # A different session reads persisted annotations, not UI-local notes.
                     another=browser.new_page(viewport={'width':1440,'height':1100})
-                    another.goto(url)
+                    another.goto(url+'/?start=1')
                     another.get_by_role('button',name='Open Student 900001, Beaver',exact=True).click()
                     card=another.get_by_role('button',name='Edit comment 1',exact=True)
                     expect(card).to_contain_text('Add one more detail here.')

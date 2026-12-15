@@ -19,6 +19,7 @@ Scan this direct-link QR code to open the application:
 
 - [MS5 requirements, evidence, and outstanding work](docs/ms5/evidence-index.md)
 - [Tests, coverage, and functions with missed lines](docs/ms5/testing.md)
+- [Every PR and branch checked for release inclusion](docs/ms5/integration-audit.md)
 - [Kubernetes settings and scaling evidence commands](infra/k8s/README.md)
 - [Cloud Run configuration snapshot and deployment notes](infra/cloud-run/README.md)
 - [ML workflow and model-version boundaries](docs/ms5/ml-workflow.md)
@@ -39,10 +40,9 @@ merged `main` commit passed or that Kubernetes deployment completed.
 
 The deployed MS5 interface also offers page navigation, image/PDF viewing,
 anchored comments, drawing/boxes/stickers, and an essay-scoped chatbox with
-follow-up questions and selective adoption into teacher notes. These additions
-are not all present in the audited `final-integration` source. Integrate the
-landing/frontend and chat overlay before claiming a fresh checkout reproduces
-the deployed UI; the evidence index identifies the branches. Chat requires
+follow-up questions and selective adoption into teacher notes. The release integration includes these additions in the standard frontend
+source and Docker build, together with the original overlay build assets for
+deployment history. The branch/PR audit records their source revisions. Chat requires
 `ENABLE_CHAT_MEMORY=true` in frontend, backend, and OCR. Cross-document OCR
 retrieval is a separate, default-disabled feature.
 
@@ -145,9 +145,9 @@ Runtime table creation and a working UI do not establish migration success.
   grade. Missing saved OCR features can produce **Not assessed**. Do not invent
   features to backfill historical rows.
 - Classroom time savings and learning outcomes have not been measured.
-- Complete deployed-UI reproducibility, Cloud SQL migration evidence, GKE
-  manifests/scaling, main-to-GKE deployment, and ML promotion remain in the
-  evidence index as outstanding work.
+- Cloud SQL migration evidence, GKE manifests/scaling, main-to-GKE deployment,
+  and ML promotion remain in the evidence index as outstanding work. The release
+  integration still needs remote CI and a reviewed merge into main.
 - Keep student scans, transcripts, private manifests, credentials, database
   exports, and individual evaluation data outside Git. README figures contain
   only a synthetic sentence and a direct-link QR code. Demonstrate with approved

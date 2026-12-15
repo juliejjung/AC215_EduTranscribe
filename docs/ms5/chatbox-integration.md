@@ -1,5 +1,11 @@
 # Chat box integration with the final deployment
 
+**Release integration update:** the milestone4-based release candidate now
+includes the landing source, compact chat, reply selection and gesture viewer
+in canonical `src/frontend` and its standard Docker build. See the
+[complete source audit](integration-audit.md). The table below records the
+earlier overlay-only deployment decision and is retained as historical context.
+
 Verified source: `final-integration`, commit
 `30a3e06a148dee9ac6107babd34f4a61d21e90f3`.
 

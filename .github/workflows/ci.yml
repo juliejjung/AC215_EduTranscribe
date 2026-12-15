@@ -12,6 +12,19 @@ permissions:
   contents: read
 
 jobs:
+  release-sources:
+    name: Release PR and branch source inclusion
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify recorded source commits are included
+        run: python scripts/check_release_sources.py
+
   lint:
     name: Lint and file checks
     runs-on: ubuntu-latest
@@ -281,7 +294,21 @@ jobs:
       - name: Run end-to-end tests
         env:
           KEEP_E2E_STACK: "1"
-        run: tests/e2e/run.sh
+        run: tests/e2e/run.sh --junitxml=artifacts/end-to-end-junit.xml
+
+      - name: Run synthetic workspace and handwriting browser regressions
+        working-directory: src/frontend
+        run: |
+          uv run --frozen --group dev --with pytest-playwright python -m pytest \
+            ../../tests/ui --junitxml=../../artifacts/browser-regressions-junit.xml -q
+
+      - name: Upload end-to-end and browser test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: end-to-end-results
+          path: artifacts/*junit.xml
+          if-no-files-found: warn
 
       - name: Show container logs
         if: failure()

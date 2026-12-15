@@ -1,5 +1,14 @@
 # Chat box and handwriting gestures
 
+## Canonical source integration note
+
+The release integration also places these features in `src/frontend`, including
+the latest homepage/assets and the standard frontend Dockerfile. This directory
+retains the earlier pinned-image overlay/deployment procedure for reproducibility;
+it is not the only implementation of chat/touch features in the integrated tree.
+See [the source audit](../../../docs/ms5/integration-audit.md) and confirm live
+traffic/configuration before using the deployment commands below.
+
 This is an additive update for `final-integration` at
 `30a3e06a148dee9ac6107babd34f4a61d21e90f3`.
 

@@ -1,0 +1,222 @@
+[
+  {
+    "number": 1,
+    "title": "Add containerized LLM OCR and evaluation pipeline",
+    "base": "main",
+    "head": "feature/llm-ocr",
+    "head_sha": "667520b72c504f9dcbdd55d5110933532e65b45a",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/1"
+  },
+  {
+    "number": 2,
+    "title": "Feature/backend api: Implement FastAPI Backend and Integrate End-to-End Application",
+    "base": "main",
+    "head": "feature/backend-api",
+    "head_sha": "08a694ed17d704ea641340f552221fa3baf6cca7",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/2"
+  },
+  {
+    "number": 3,
+    "title": "Add FastAPI OCR service and backend integration",
+    "base": "main",
+    "head": "feature/llm-ocr",
+    "head_sha": "f51a526e7eb5edabb2aea4d55316cde07fb874c4",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/3"
+  },
+  {
+    "number": 4,
+    "title": "Add live OCR evaluation and API usage tracking",
+    "base": "main",
+    "head": "feature/llm-ocr",
+    "head_sha": "26f820408759a1cf7334b6d863f329814da83e64",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/4"
+  },
+  {
+    "number": 5,
+    "title": "Add Milestone 2 application mock-up",
+    "base": "main",
+    "head": "docs/ms2-wireframe",
+    "head_sha": "8039431796272804a3606de71758e91f80b6c131",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/5"
+  },
+  {
+    "number": 6,
+    "title": "Add DVC tracking for preprocessing inputs",
+    "base": "main",
+    "head": "data-versioning",
+    "head_sha": "a929d5c6fd2d7ea3fa9f00ff2747733ac2178be2",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/6"
+  },
+  {
+    "number": 7,
+    "title": "Improve OCR transcription prompt for MS3",
+    "base": "main",
+    "head": "feature/ocr-ms3",
+    "head_sha": "44cd7f9d9e83986c9c63ebfcf9a5f0e6ff418384",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/7"
+  },
+  {
+    "number": 8,
+    "title": "Feature/ocr teacher context",
+    "base": "main",
+    "head": "feature/ocr-teacher-context",
+    "head_sha": "470ca6208c27d87b861a3abd71967d4a6c0287a3",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/8"
+  },
+  {
+    "number": 9,
+    "title": "Integration/full pipeline",
+    "base": "main",
+    "head": "integration/full-pipeline",
+    "head_sha": "755f962cf30a2d39a7839724640589b1d52e3651",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/9"
+  },
+  {
+    "number": 10,
+    "title": "MS4: Integrate V5 OCR, document chat memory and review priority",
+    "base": "milestone3",
+    "head": "ms4-integration",
+    "head_sha": "623a9cfd3965b21993a8732976cf0a2a9b9afb77",
+    "merged": false,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/10"
+  },
+  {
+    "number": 11,
+    "title": "MS4: Combine V5 OCR, nine-feature priority, chat memory and preprocessing updates",
+    "base": "integration/full-pipeline",
+    "head": "ms4-combined",
+    "head_sha": "ac1b673bce768e621bd47a29801a7bc7cf10909c",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/11"
+  },
+  {
+    "number": 12,
+    "title": "Upload Scan page with content checks, saved uploads, linting and e2e tests",
+    "base": "ms4-combined",
+    "head": "ms4_jj",
+    "head_sha": "a3e40018203b4c33debf6d837a783ae44039c363",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/12"
+  },
+  {
+    "number": 13,
+    "title": "Add AI Output Comparison and Persistent Handwriting Annotations",
+    "base": "ms4-combined",
+    "head": "ms4-image-notes",
+    "head_sha": "1fa28f008aed96de3428e941886187ef4d64c015",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/13"
+  },
+  {
+    "number": 14,
+    "title": "docs: document MS4 OCR, review priority and memory",
+    "base": "integration/full-pipeline",
+    "head": "docs/ms4-judy-readme",
+    "head_sha": "0c3c571dd8817ce7351bf5c280e8690d8801f572",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/14"
+  },
+  {
+    "number": 15,
+    "title": "fix: include final handwriting image width adjustment",
+    "base": "integration/full-pipeline",
+    "head": "final-integration",
+    "head_sha": "968a2cc2cf63222e5892c1f97756454a1316dce0",
+    "merged": true,
+    "state": "closed",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/15"
+  },
+  {
+    "number": 16,
+    "title": "ms5 - loading time problem and UI fixed",
+    "base": "integration/full-pipeline",
+    "head": "fix/ms5-focused-review",
+    "head_sha": "8d840ad951ca847c54db9af6a052ece5e8485ad2",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/16"
+  },
+  {
+    "number": 17,
+    "title": "Fix/ms5 review layout",
+    "base": "integration/full-pipeline",
+    "head": "fix/ms5-review-layout",
+    "head_sha": "b4a12ee4a0fb15ed59b5bedddc4407a43b713200",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/17"
+  },
+  {
+    "number": 18,
+    "title": "Fix/ms5 workspace layout",
+    "base": "integration/full-pipeline",
+    "head": "fix/ms5-workspace-layout",
+    "head_sha": "a1e05d7d0700f248972196aa5107534cbeb6cb4d",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/18"
+  },
+  {
+    "number": 19,
+    "title": "MS5 frontend: review workflow, layout, annotations, branding",
+    "base": "integration/full-pipeline",
+    "head": "fix/ms5-visible-comments",
+    "head_sha": "afd6eca0bd3a240e2a92e09620713ae6ae1c6f5a",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/19"
+  },
+  {
+    "number": 20,
+    "title": "Add EduTranscribe Landing Page",
+    "base": "integration/full-pipeline",
+    "head": "feature/ms5-landing-page",
+    "head_sha": "f63d8091db1bf040abfbe9977a2d181d8154c176",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/20"
+  },
+  {
+    "number": 21,
+    "title": "Add chatbox history, reply selection and touch zoom",
+    "base": "final-integration",
+    "head": "fix/ms5-chatbox-memory",
+    "head_sha": "7246f632e338cf362cceb03d9b09a9a00d1c77a2",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/21"
+  },
+  {
+    "number": 22,
+    "title": "Complete MS5 documentation and CI evidence checks",
+    "base": "final-integration",
+    "head": "docs/ms5-delivery-evidence",
+    "head_sha": "4c9b1661ac4808c894eb746681eda22358710ca0",
+    "merged": false,
+    "state": "open",
+    "url": "https://github.com/juliejjung/AC215_EduTranscribe/pull/22"
+  }
+]

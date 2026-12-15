@@ -1,27 +1,35 @@
 {
-  "audited_base": "30a3e06a148dee9ac6107babd34f4a61d21e90f3",
-  "scope": "backend/frontend locked unit suites; real local HTTP services with mock OCR; PostgreSQL 16 Docker service (not Cloud SQL)",
+  "release_branch": "release/ms5-main-integration",
+  "baseline": "milestone4 at 755f962cf30a2d39a7839724640589b1d52e3651",
+  "scope": "Integrated canonical source. Backend/frontend use frozen lockfiles. E2E uses running host HTTP services with mock OCR; browser regressions use synthetic harnesses. PostgreSQL 16 Docker service is not Cloud SQL.",
   "suites": {
     "backend": {
-      "collected": 95,
+      "collected": 104,
       "failed": 0,
       "errors": 0,
       "skipped": 0,
-      "passed": 95
+      "passed": 104
     },
     "frontend": {
-      "collected": 96,
+      "collected": 139,
       "failed": 0,
       "errors": 0,
       "skipped": 0,
-      "passed": 96
+      "passed": 139
     },
-    "api-integration": {
-      "collected": 9,
+    "e2e": {
+      "collected": 12,
       "failed": 0,
       "errors": 0,
       "skipped": 0,
-      "passed": 9
+      "passed": 12
+    },
+    "browser": {
+      "collected": 3,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 3
     },
     "postgres": {
       "collected": 3,

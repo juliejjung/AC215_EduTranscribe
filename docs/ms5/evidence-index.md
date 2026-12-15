@@ -1,75 +1,86 @@
 # MS5 delivery evidence and handoff
 
-This index separates source/configuration, executed checks, and work still
-requiring a deployment/model owner. A command in a document is not evidence
-that the command ran. Sources: [MS5 requirements](https://harvard-iacs.github.io/2026-AC215/milestone5/)
-and the team's previous repository grading feedback.
+Source: [MS5 requirements](https://harvard-iacs.github.io/2026-AC215/milestone5/)
+and prior repository grading feedback. Written commands are not proof of cloud
+execution. The release candidate now consolidates the requested milestone4 base
+and subsequent updates; remote main still requires a reviewed release merge.
 
-## Release identity
+## Release identity and source coverage
 
-- Audited integration base: `final-integration` at
-  `30a3e06a148dee9ac6107babd34f4a61d21e90f3`.
-- Observed remote `main`: `2a0e05c5d92ff748a7e2f274dcafbf3f8acf8625`, an older
-  November snapshot without `.github/workflows/ci.yml`.
-- Public app: https://ac215-frontend-ckp7xgvqsa-ue.a.run.app/ — returned HTTP 200
-  without a credential in this audit. This only verifies the public entry point,
-  not a new end-to-end test of real student records or its active revision.
-- [Direct app QR](assets/app-qr.png) generated from that exact public URL.
-- [Homepage screenshot](assets/homepage.jpg) uses only the public synthetic
-  sentence; it is an earlier UI capture, not a fresh production-data test.
+- Requested baseline: **milestone4**, `755f962cf30a2d39a7839724640589b1d52e3651`,
+  also the head of `integration/full-pipeline` at preparation time.
+- Integration candidate: `release/ms5-main-integration`.
+- All **22 PR head commits and 28 remote branch heads** recorded in
+  [the complete source audit](integration-audit.md) are included by ancestry.
+- Cloud Run/GKE deployment settings, the latest landing/branding, visible
+  comments and tools, workspace improvements, chat/reply selection/touch zoom,
+  and PR #22 documentation/CI checks are preserved. Chat/gestures are now in
+  canonical frontend source, not only in the image overlay.
+- Remote main observed before publication: `2a0e05c5d92ff748a7e2f274dcafbf3f8acf8625`.
+  Preparing or pushing the candidate is not a merge into main. Use a normal
+  merge commit to retain source history and the CI source-inclusion proof.
 
-## Requirements and status
+## Executed local and historical checks
 
-| Requirement | Evidence available | Still needed |
+| Check | Result | Scope |
 | --- | --- | --- |
-| Public GCP/AWS app and QR | Public URL, HTTP 200 check, direct QR, usage instructions in README | Confirm booth/demo workflow with authorized or synthetic samples |
-| Kubernetes deployment | `infra/k8s/README.md` records owner-reported private service settings and prior checks | Complete reviewed manifests and cluster/image/commit mapping |
-| Scale replicas up and down | `infra/k8s/capture-scaling.sh` and runbook prepared; shell syntax checked | Operator must execute it on the intended cluster and attach logs/screenshots |
-| GitHub Actions unit tests for containers | Four unit jobs; verified frozen-lock CI [run 49162450398](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49162450398) | Recheck all suites after final integration |
-| API integration on every PR | New HTTP integration job calls backend + mock OCR containers; nine HTTP tests passed locally with running host processes | Confirm the new Docker-based job succeeds on this PR |
-| >=70% API/backend line coverage | Backend 84.35%; threshold now enforced in CI; missed functions/lines documented | Preserve report for the exact submitted commit |
-| Deploy to Kubernetes on merge to main | No deployment job in the audited workflow | Deployment owner must implement/configure it and capture successful authenticated deployment |
-| Preprocessing, training, evaluation | Existing preprocessing, OCR evaluation, offline classifier trainer, Vertex AI/W&B historical evidence | Compatible unified pipeline and current-version evidence |
-| Automatic retraining and gated deployment | [ML audit](ml-workflow.md) distinguishes four-feature training from nine-feature serving | Agree metrics/acceptance thresholds; implement trigger, compatible export, gate, and promotion; show an accepted/rejected run |
-| Repository structure and README | Current app URL/QR, setup, architecture, usage, limitations, evidence links, real CI badge | Final code/documentation must be merged into `main` |
-| Six-minute presentation | Required content is problem/solution, architecture, live demo, challenges/solutions; MP4 >=720p | Record/export, provide public blog video link, submit MP4 through course portal |
-| Blog | Course-site [PR #33](https://github.com/Harvard-IACS/AC215-Projects/pull/33) created by the team | Confirm final authors/content, add video, finish review, obtain merge and published URL |
-| Self/peer review | Requirement documented | Each member should check and complete the actual course forms |
-| Course submission | GitHub repo link, MP4, blog link, self/peer forms | Submit via course portal by December 15, 10 PM ET; opening a GitHub PR alone does not submit these |
+| Backend locked unit suite | 104 passed; line coverage 85.55% | Current integrated source; missed functions/lines documented |
+| Frontend locked unit suite | 139 passed | Current canonical frontend, including compact chat behavior |
+| HTTP + browser end-to-end | 12 passed | Host backend/OCR/frontend processes; mock OCR and synthetic uploads |
+| Component/browser regressions | 3 passed | Workspace, visible marks, desktop/mobile navigation and retry |
+| PostgreSQL migration integration | 3 passed | Local PostgreSQL 16 container, not Cloud SQL |
+| PR #22 remote CI | All eight jobs succeeded | [Run 49459176410](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49459176410), older docs candidate |
+| OCR/preprocessing frozen CI | 58 passed / 150 passed + 17 skipped | Historical run, unchanged source/tests in this integration |
 
-## Close the previous grading findings
+See [the current testing report](testing.md) and its machine-readable evidence.
+The integrated release's **own** remote CI and the final merged-main push run
+must still be verified. Local host-process E2E is not a claim of a fresh
+container build, Cloud SQL migration, GKE deployment, or paid-model validation.
 
-1. **CI badge:** added a real Actions badge/link, scoped to PR runs. It is not a
-   decorative static passing badge and does not imply final-main success.
-2. **53 vs 95 tests:** historical counts were replaced by a link to
-   [one current testing report](testing.md), with run/commit provenance and
-   passed/skipped distinctions. Preprocessing is **150 passed + 17 skipped**,
-   not 167 passed. README no longer presents the old 47-frontend result.
-3. **Frozen-lock CI:** retrieved an actual successful `--frozen` CI run for
-   `7246f63`, and repeated locked backend/frontend tests locally. The final
-   merged-main push run remains a separate open release check.
-4. **Real Cloud SQL migration:** three PostgreSQL integration checks were added
-   and passed on a local PostgreSQL 16 container. [A dedicated Cloud SQL runbook](cloud-sql-validation.md)
-   is ready, but real Cloud SQL execution is **not yet verified**.
+## Requirement status and remaining owners
 
-## Final integration order for the team
+| Requirement | Prepared/present | Still requires completion |
+| --- | --- | --- |
+| Public GCP/AWS app + QR | Public URL in README returned HTTP 200 without credentials; [direct QR](assets/app-qr.png), public synthetic homepage screenshot | Confirm the demonstration workflow with authorized/synthetic samples |
+| Final source in main | Consolidated candidate and exhaustive PR/branch audit | Publish release PR, green CI, merge into main, retain exact main SHA/run |
+| Unit tests per container | Four locked unit jobs, JUnit artifacts, existing preprocessing suite | Successful release/main runs |
+| API integration on PR | Isolated backend + mock OCR HTTP job; existing full E2E job restored from milestone4 | Successful release/main runs |
+| >=70% API/backend coverage | 85.55% local; CI floor 70%; missed lines/functions listed | Preserve final-commit coverage artifact |
+| Kubernetes deployment | Owner-reported private GKE settings and validation in `infra/k8s/README.md` | Complete reviewed manifests and image/commit/infrastructure mapping |
+| Manual scaling | `capture-scaling.sh` and runbook ready | Execute scale up/down on selected cluster; attach reviewed logs/screenshots |
+| Main-to-Kubernetes deployment | No configured deployment job | Deployment owner implements authenticated test-dependent rollout and saves successful run |
+| Real Cloud SQL migration | PostgreSQL integration tests and [Cloud SQL runbook](cloud-sql-validation.md) ready | Execute against dedicated Cloud SQL test database and save evidence |
+| Automated ML workflow | Preprocessing, OCR evaluation, offline classifier trainer, historical Vertex/W&B evidence; [model-version audit](ml-workflow.md) | Compatible training/export, data/code trigger, agreed performance gate and successful promotion/rejection evidence |
+| Video | Required: 6 minutes, MP4 >=720p; problem/solution, architecture, demo, challenges/solutions | Record/export, public link for blog, MP4 for course portal |
+| Blog | Team's [course-site PR #33](https://github.com/Harvard-IACS/AC215-Projects/pull/33) opened | Final authors/content/video, staff merge and published URL |
+| Self/peer review and submission | Requirements recorded | Complete forms and submit repository, MP4 and published blog link via course portal |
 
-1. Publish this documentation/CI branch, then review and merge its PR into `final-integration`.
-2. Reconcile deployed frontend source: `feature/ms5-landing-page` contains the
-   landing/branding/document-viewer work; `fix/ms5-chatbox-memory` adds an overlay
-   build context and the chat/touch changes. PR #21 is still open in the audit.
-   An overlay image being deployed does not mean the canonical `src/frontend`
-   tree contains those features. Preserve deployment changes during integration.
-3. Get fresh green CI for the integrated source. Complete the cluster, Cloud SQL,
-   and ML evidence gaps above; obtain TF guidance for project-specific deviations.
-4. Merge the reviewed final source into **main**, then capture the successful
-   **push** workflow for that exact main SHA and, once configured, its GKE rollout.
-   Do not use an older green PR run as this final proof.
-5. Verify the release from documented setup instructions. Finalize README links,
-   video/blog/forms and course portal submission. Keep one course-site blog PR.
+## Previous grading findings
 
-No cloud service was changed, no cloud database migration was executed, and no
-paid OCR/model request was made during this audit. GCP credentials, `gcloud`, and
-`kubectl` were unavailable in the task environment. The local Docker image build
-hit the workspace disk quota; local HTTP service verification was used instead,
-while Docker integration remains an explicit CI job to verify on GitHub.
+- **CI badge:** real Actions badge/link added; a PR badge does not substitute for
+  the exact final-main push result.
+- **Inconsistent counts:** current results live in one testing report. Historical
+  PR #21/#22 counts remain clearly labeled, not presented as current. The old
+  53-backend/47-frontend figures were removed from active release instructions.
+- **Frozen-lock run:** prior successful runs were retrieved and fresh locked
+  backend/frontend runs completed. Check the new candidate and main separately.
+- **Cloud SQL:** local PostgreSQL adds meaningful dialect/schema checks but
+  does not close the required real Cloud SQL validation.
+
+## Finish the release
+
+1. Fetch remote heads again and check for advances since the recorded audit.
+2. Push `release/ms5-main-integration`, open its PR into **main**, and wait for
+   all checks, including source inclusion and containerized end-to-end tests.
+3. Merge with **Create a merge commit**. Confirm remote main contains the source
+   SHAs and that its exact push CI run succeeds. Old PRs into historical bases
+   may remain open despite their commits being included; reconcile them with
+   the team rather than merging old versions over the release.
+4. Record real cluster/Cloud SQL/ML evidence with the relevant owners. Updating
+   source on GitHub does not itself deploy the public Cloud Run application.
+5. Finish video/blog/forms and course portal submission by **December 15,
+   10 PM ET**. The blog must be merged by that deadline under the staff notice.
+
+No cloud service or cloud database was changed during this integration, and no
+paid model request was made. Local tests use synthetic data. The task lacks GCP
+credentials, gcloud and kubectl; real cloud items above remain explicit gaps.

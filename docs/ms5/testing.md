@@ -1,53 +1,50 @@
 # Testing and coverage
 
-## Frozen-lock evidence and counts
+## Current integrated candidate
 
-The audited base is `final-integration` commit `30a3e06a148dee9ac6107babd34f4a61d21e90f3`.
-The latest verified frozen-lock CI is [PR #21, run 49162450398](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49162450398),
-head `7246f632e338cf362cceb03d9b09a9a00d1c77a2`. Its backend and workflow are unchanged from the audited base;
-its frontend source difference is removal of one unused import. Its additional chat build assets are a separate overlay.
-This is not evidence that a final merge into `main` passed.
+The release candidate extends **milestone4** (`755f962`) with the latest landing/workspace/annotation source, final-integration infrastructure, compact chat/touch overlay materialized into canonical source, and PR #22 documentation/CI checks.
+See [the complete PR/branch audit](integration-audit.md). Local results below were measured on this integrated source, not copied from the older baseline.
 
-| Suite | Passed | Skipped | Collected | Evidence |
-| --- | ---: | ---: | ---: | --- |
-| Backend | 95 | 0 | 95 | Frozen CI and fresh locked local run |
-| Frontend | 96 | 0 | 96 | Frozen CI and fresh locked local run |
-| OCR | 58 | 0 | 58 | Frozen CI run above |
-| Preprocessing | 150 | 17 | 167 | Frozen CI run above |
-| HTTP API integration | 9 | 0 | 9 | Fresh local HTTP services; mock OCR, synthetic scans |
-| PostgreSQL migration integration | 3 | 0 | 3 | Fresh PostgreSQL 16 container; disposable schemas |
+| Suite | Passed | Skipped | Evidence |
+| --- | ---: | ---: | --- |
+| Backend | 104 | 0 | `uv run --frozen --group dev`; coverage enabled |
+| Frontend | 139 | 0 | `uv run --frozen --group dev`; includes follow-up history, document isolation and multi-reply selection/cancel/edit behavior |
+| HTTP + browser end-to-end | 12 | 0 | Real local backend/OCR/frontend processes; mock OCR and synthetic uploads |
+| Synthetic component/browser regressions | 3 | 0 | Table safety/loading; annotations/drawing/stickers/erase; desktop/mobile navigation and OCR retry |
+| PostgreSQL migrations | 3 | 0 | PostgreSQL 16 container; fresh and historical schemas, preserved review/chat storage |
+| OCR | 58 | 0 | Historical frozen-lock CI; OCR source/tests unchanged by this release integration |
+| Preprocessing | 150 | 17 | Historical frozen-lock CI; source/tests unchanged; 167 collected is not 167 passed |
 
-Do not report 167 preprocessing tests as 167 passed. The older 53-backend result was an earlier local snapshot, not this CI run.
-See [machine-readable CI provenance](evidence/frozen-ci-summary.json) and [local results](evidence/local-test-summary.json).
+[Machine-readable local results](evidence/local-test-summary.json) and [historical frozen CI](evidence/frozen-ci-summary.json) retain the scopes separately.
+Current candidate Docker builds and GitHub CI must still pass after publishing the release branch. Host-process E2E is not a claim that a containerized run has already passed for this candidate.
 
-The local container image build hit the workspace disk quota. Local HTTP verification therefore used two running host processes;
-the new CI HTTP job builds and tests the containers on a clean GitHub runner. Its final success must be checked on this PR.
-A local OCR frozen-lock rerun could not complete under the same disk limit; the OCR/preprocessing counts above come from the verified CI logs, not an invented local run.
+## Historical remote CI
+
+PR #21 head `7246f632e338cf362cceb03d9b09a9a00d1c77a2` passed [frozen-lock run 49162450398](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49162450398): backend 95, frontend 96, OCR 58, preprocessing 150 passed/17 skipped.
+PR #22 head `4c9b1661ac4808c894eb746681eda22358710ca0` passed all eight jobs in [run 49459176410](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49459176410), including HTTP API and PostgreSQL integration.
+Neither historical PR run establishes success for the new integrated candidate or final merged main SHA.
 
 ## Backend line coverage
 
-**938 / 1,112 executable lines covered = 84.35%**, 174 missed lines, for the backend unit suite.
-The CI terminal rounds this to 84%. `--cov-fail-under=70` now enforces the assignment floor.
-This is line coverage, not a test count or a claim that every branch/cloud path is covered.
-[Raw coverage JSON](evidence/backend-coverage.json) includes exact missed lines. The separate PostgreSQL/HTTP suites are not added to this unit coverage denominator.
+**995 / 1163 executable lines = 85.55%**, with 168 missed lines. CI enforces `--cov-fail-under=70`.
+This report covers the backend unit suite, not combined HTTP/PostgreSQL integration coverage. [Raw JSON](evidence/backend-coverage.json) lists exact missed lines.
 
 | Module | Line coverage | Functions containing missed lines |
 | --- | ---: | --- |
 | `app/chat_memory.py` | 94.85% | `snapshot`, `list_conversations`, `reserve_turn` |
 | `app/chat_routes.py` | 80.60% | `build_chat_router`, `conversations`, `create`, `turn` |
-| `app/database.py` | 77.02% | `get_cached_postgres_engine`, `get_sqlalchemy_engine`, `initialize_database`, `save_teacher_review`, `complete_ocr_run`, `fail_ocr_run`, `finalize_ocr_run`, `save_run_review`, `list_image_annotations`, `create_image_annotation`, `update_image_annotation`, `delete_image_annotation` |
+| `app/database.py` | 82.04% | `get_cached_postgres_engine`, `get_sqlalchemy_engine`, `initialize_database`, `save_teacher_review`, `create_ocr_run`, `complete_ocr_run`, `fail_ocr_run`, `finalize_ocr_run`, `save_run_review`, `list_image_annotations`, `create_image_annotation`, `update_image_annotation`, `delete_image_annotation` |
 | `app/db_engine.py` | 78.38% | `create_database_engine` |
-| `app/main.py` | 81.50% | `normalize_upload`, `page_as_png`, `get_ocr_auth_headers`, `call_ocr`, `format_teacher_context`, `call_composition_ocr`, `model_info`, `read_and_check_upload`, `page_root`, `get_record`, `get_annotation_record`, `list_responses`, `response_page_image`, `to_submission`, `list_documents`, `get_document_page`, `transcribe_document`, `submit_teacher_review`, `list_annotations`, `create_annotation`, `edit_annotation`, `remove_annotation`, `create_run_review`, `list_run_reviews` |
+| `app/main.py` | 82.09% | `normalize_upload`, `page_as_png`, `get_ocr_auth_headers`, `call_ocr`, `format_teacher_context`, `call_composition_ocr`, `model_info`, `read_and_check_upload`, `page_root`, `get_record`, `get_annotation_record`, `list_responses`, `response_page_image`, `to_submission`, `list_documents`, `get_document_page`, `transcribe_document`, `submit_teacher_review`, `list_annotations`, `create_annotation`, `edit_annotation`, `remove_annotation`, `create_run_review`, `list_run_reviews` |
 | `app/review_priority.py` | 96.43% | `for_submission` |
 | `app/upload_checks.py` | 96.45% | `correlation`, `tesseract_available`, `read_student_ids` |
 
-These functions are **partially covered or uncovered**, not necessarily wholly untested. Fully covered modules are omitted from this gap table.
-Remaining gaps include the Cloud SQL socket/identity path, some PostgreSQL annotation CRUD branches, external OCR/authentication paths, and selected failure/validation branches.
-The local PostgreSQL integration test adds schema/history/review/chat checks but is not real Cloud SQL verification.
+These functions are partly covered or uncovered, not necessarily entirely untested. Fully covered modules are omitted.
+Remaining gaps include the real Cloud SQL socket/identity path, some PostgreSQL annotation CRUD paths, external live-model/authentication calls, and selected failure branches.
 
-## Reproduce unit suites
+## Reproduce the locked unit suites
 
-Use the committed lockfiles and the CI Python versions. Install Tesseract for backend upload tests.
+Tesseract is required for backend upload checks. Backend/frontend use Python 3.12; the root OCR/preprocessing workspace requires Python 3.13.
 
 ```bash
 (cd src/backend && uv run --frozen --group dev python -m pytest --cov=app --cov-report=term-missing --cov-report=json:coverage.json --cov-report=xml:coverage.xml --cov-fail-under=70 --junitxml=junit.xml -q)
@@ -56,30 +53,26 @@ Use the committed lockfiles and the CI Python versions. Install Tesseract for ba
 (cd src/data-processor && PYTHONPATH=..:. uv run --frozen --package data-processor --group dev python -m pytest --junitxml=junit.xml -q)
 ```
 
-## HTTP API integration on every PR
+## Integration and browser checks
 
-The new CI job runs `tests/e2e/test_api_e2e.py` against backend + mock OCR containers using isolated upload/database volumes.
-It verifies service connectivity, upload validation, page retrieval, OCR run history, and teacher-review persistence over HTTP.
-It makes no paid model call and loads no private dataset. JUnit and synthetic service logs are uploaded as artifacts.
-
-To reproduce:
+CI retains the milestone4 end-to-end job and adds PR #22 HTTP API and PostgreSQL jobs. The end-to-end job now also runs synthetic workspace/handwriting browser regressions. JUnit and coverage artifacts are uploaded.
 
 ```bash
-touch .env
-docker compose -p ms5-api-ci -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml up -d --build backend ocr-agent
-(cd src/backend && BACKEND_URL=http://127.0.0.1:18000 uv run --frozen --group dev python -m pytest ../../tests/e2e/test_api_e2e.py --junitxml=../../artifacts/api-integration-junit.xml -q)
-docker compose -p ms5-api-ci -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml down -v --remove-orphans
+# Docker + API + browser tests; mock OCR and isolated test volumes:
+tests/e2e/run.sh --junitxml=artifacts/end-to-end-junit.xml
+
+# Full history is required for source inclusion:
+python3 scripts/check_release_sources.py
+
+# With frontend dependencies, pytest, Playwright and Chromium installed:
+CHROMIUM_PATH=/usr/bin/chromium python -m pytest tests/ui -q
 ```
 
-The separate Playwright browser suite remains available through `tests/e2e/run.sh`; it is not claimed as a fresh passing browser run here.
+`CHROMIUM_PATH` is optional; when unset, browser tests use the Playwright-installed Chromium. For local HTTP services, set `BACKEND_URL` and `FRONTEND_URL` and run `python -m pytest tests/e2e -q` in an environment with pytest-playwright and the synthetic scan dependencies.
 
-## PostgreSQL and Cloud SQL
+See [Cloud SQL validation](cloud-sql-validation.md) for migration tests against a dedicated test database. No Cloud SQL run is claimed here.
 
-The `postgres-migrations` CI job runs the real Alembic chain on PostgreSQL 16.
-See [Cloud SQL validation](cloud-sql-validation.md) for using the same tests with a dedicated Cloud SQL test database.
-An absent `TEST_DATABASE_URL` produces skips and must not be called migration validation.
+## Final main release evidence
 
-## Final merged-main check
-
-After final feature integration and merge, inspect the **push** workflow whose `head_sha` exactly equals the submitted `main` commit.
-Record that commit and run URL in the evidence index. A passing feature PR or historical CI run does not close this item.
+Publish the integration branch, wait for all release CI jobs, merge with **Create a merge commit**, and check the push run whose SHA exactly matches submitted main.
+Retain that run URL in the evidence index. Updating GitHub source does not itself rebuild or deploy the Cloud Run app.
