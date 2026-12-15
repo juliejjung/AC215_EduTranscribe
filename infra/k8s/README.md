@@ -86,4 +86,5 @@ The deployment owner validated FastAPI health and submission retrieval,
 handwriting image retrieval, OCR transcription, review-priority scoring and
 teacher review persistence on GKE.
 
-Still open: [migration evidence from a dedicated Cloud SQL test database](../../docs/ms5/cloud-sql-validation.md).
+Database migrations were validated separately on the real Cloud SQL instance
+([evidence](../../docs/final-evidence/database/README.md)).

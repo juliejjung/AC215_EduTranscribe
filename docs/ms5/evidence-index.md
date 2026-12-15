@@ -52,8 +52,8 @@ a Cloud SQL migration, GKE deployment, or paid-model validation.
 | Kubernetes deployment | Deployment, Service, service-account and deployer RBAC manifests in [`infra/k8s`](../../infra/k8s/README.md), images pinned by digest | Done |
 | Manual scaling | Frontend 1→3→1 replicas on 2026-12-15, [logs](../final-evidence/kubernetes/); `capture-scaling.sh` to repeat | Done |
 | Main-to-Kubernetes deployment | `Deploy to GKE` job (Workload Identity, after tests pass, main pushes only); [successful run 49609660690](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49609660690) | Done |
-| Real Cloud SQL migration | PostgreSQL integration tests and [Cloud SQL runbook](cloud-sql-validation.md) ready | Execute against dedicated Cloud SQL test database and save evidence |
-| Automated ML workflow | Preprocessing, OCR evaluation, offline classifier trainer, historical Vertex/W&B evidence; [model-version audit](ml-workflow.md) | Compatible training/export, data/code trigger, agreed performance gate and successful promotion/rejection evidence |
+| Real Cloud SQL migration | 3 passed, 0 skipped on `ac215-postgres` / `ac215_migration_test` via Cloud SQL Auth Proxy, [log and JUnit](../final-evidence/database/README.md) | Done |
+| Automated ML workflow | Preprocessing, OCR evaluation, historical Vertex/W&B evidence; nine-feature training code for the served model in [`src/ocr-agent/training/nine_feature`](../../src/ocr-agent/training/nine_feature/README.md) (PR #28) | In progress (owner: Judy): data/code trigger, agreed performance gate, promotion/rejection evidence |
 | Video | Required: 6 minutes, MP4 >=720p; problem/solution, architecture, demo, challenges/solutions | Record/export, public link for blog, MP4 for course portal |
 | Blog | Team's [course-site PR #33](https://github.com/Harvard-IACS/AC215-Projects/pull/33) opened | Final authors/content/video, staff merge and published URL |
 | Self/peer review and submission | Requirements recorded | Complete forms and submit repository, MP4 and published blog link via course portal |
@@ -67,8 +67,8 @@ a Cloud SQL migration, GKE deployment, or paid-model validation.
   53-backend/47-frontend figures were removed from active release instructions.
 - **Frozen-lock run:** prior successful runs were retrieved and fresh locked
   backend/frontend runs completed. Merged-main run 49588533999 also succeeded.
-- **Cloud SQL:** local PostgreSQL adds meaningful dialect/schema checks but
-  does not close the required real Cloud SQL validation.
+- **Cloud SQL:** closed. The migration tests passed against a dedicated
+  database on the real Cloud SQL instance ([evidence](../final-evidence/database/README.md)).
 
 ## Finish the release
 

@@ -24,8 +24,8 @@ Scan this direct-link QR code to open the application:
 - [Every PR and branch checked for release inclusion](docs/ms5/integration-audit.md)
 - [Kubernetes manifests, auto-deployment and scaling evidence](infra/k8s/README.md)
 - [Cloud Run configuration snapshot and deployment notes](infra/cloud-run/README.md)
-- [ML workflow and model-version boundaries](docs/ms5/ml-workflow.md)
-- [PostgreSQL and real Cloud SQL migration validation](docs/ms5/cloud-sql-validation.md)
+- [ML workflow and nine-feature training (owner: Judy)](docs/ms5/ml-workflow.md)
+- [Cloud SQL migration validation and results](docs/ms5/cloud-sql-validation.md)
 
 PR [#23](https://github.com/juliejjung/AC215_EduTranscribe/pull/23) merged the
 integrated release into `main`, and PRs #25 and #26 added the GKE manifests and
@@ -69,7 +69,7 @@ retrieval is a separate, default-disabled feature.
 | OCR service | `src/ocr-agent` | Two text versions and uncertainty signals from a pretrained model |
 | Backend | `src/backend` | HTTP API, uploads, run history, reviews, annotations, priority, chat storage |
 | Frontend | `src/frontend` | Streamlit workspace and teacher review interface |
-| Priority training | `src/ocr-agent/training` | Offline classifier experiments, distinct from training the OCR foundation model |
+| Priority training | `src/ocr-agent/training` | Review-priority classifier training, including the nine-feature model the app serves (`nine_feature/`), distinct from training the OCR foundation model |
 
 Cloud Storage holds assets; Cloud SQL stores durable application state. The
 public demo runs on Cloud Run. The same three services also run on GKE
@@ -135,7 +135,8 @@ On pushes to `main` only, the `Deploy to GKE` job runs after the lint, unit and
 Compose jobs pass. It authenticates through Workload Identity Federation,
 validates the manifests with a server-side dry run, applies them and waits for
 every rollout ([details](infra/k8s/README.md#automatic-deployment-from-main)).
-The workflow does **not** implement automated ML retraining or promotion.
+Automated retraining and promotion of the review-priority model are in progress
+(owner: Judy; see [the ML workflow](docs/ms5/ml-workflow.md)).
 
 ## Deployment and migrations
 
@@ -153,9 +154,11 @@ uv run --frozen --group dev alembic upgrade head
 ```
 
 Back up and confirm the target/schema before an application DB upgrade.
-Fresh/historical SQLite and local PostgreSQL tests are distinct from
-[the pending real Cloud SQL check](docs/ms5/cloud-sql-validation.md).
-Runtime table creation and a working UI do not establish migration success.
+The migration chain was validated on the real Cloud SQL instance
+(`ac215-postgres`) against a dedicated `ac215_migration_test` database:
+3 passed, 0 skipped ([evidence](docs/final-evidence/database/README.md),
+[procedure](docs/ms5/cloud-sql-validation.md)). CI repeats the same tests
+against a disposable PostgreSQL 16 service on every run.
 
 ## Known limitations and data handling
 
@@ -167,8 +170,8 @@ Runtime table creation and a working UI do not establish migration success.
 - Classroom time savings and learning outcomes have not been measured.
 - GKE manifests pin image digests, so new application code reaches GKE only
   when a PR updates those digests.
-- Cloud SQL migration evidence and automated ML retraining and promotion remain
-  in the evidence index as outstanding work.
+- Automated retraining, the performance gate and promotion of the
+  review-priority model are in progress (owner: Judy).
 - Keep student scans, transcripts, private manifests, credentials, database
   exports, and individual evaluation data outside Git. README figures contain
   only a synthetic sentence and a direct-link QR code. Demonstrate with approved
