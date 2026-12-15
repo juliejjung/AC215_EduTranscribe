@@ -1,6 +1,7 @@
 """Persistent mark tools and responsive pending buttons, using synthetic pages."""
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -131,8 +132,20 @@ exec(Path(os.environ['REAL_APP']).read_text())
                     with page.expect_popup() as opened:
                         all_pages.get_by_role('link',name='Open PDF in new tab',exact=True).click()
                     pdf_tab=opened.value
-                    pdf_tab.wait_for_url('blob:**')
-                    pdf_tab.close()
+                    # Headless Chromium may download the PDF instead of loading
+                    # an inline PDF viewer in the popup. Verify the actual file
+                    # in the opener, independently of that built-in viewer.
+                    pdf_link=all_pages.get_by_role('link',name='Open PDF in new tab',exact=True)
+                    expect(pdf_link).to_have_attribute('href',re.compile(r'^blob:'))
+                    assert pdf_link.get_attribute('target')=='_blank'
+                    pdf_payload=pdf_link.evaluate('''async link => {
+                        const response=await fetch(link.href);
+                        const blob=await response.blob();
+                        return {mime:blob.type,header:await blob.slice(0,5).text()};
+                    }''')
+                    assert pdf_payload=={'mime':'application/pdf','header':'%PDF-'}
+                    if not pdf_tab.is_closed():
+                        pdf_tab.close()
                     with page.expect_download() as downloading:
                         all_pages.get_by_role('link',name='Download PDF',exact=True).click()
                     download=downloading.value
