@@ -40,6 +40,19 @@ inputs. Cloud Run was not modified and no new paid OCR request was made.
 The code-trigger and feature-ready dispatch hooks are configured; this archived
 run proves real execution/promotion initiated by manual workflow dispatch.
 
+## Code-update trigger verified
+
+After PR #30 merged at `54ca0f2`, main CI
+[49642940517](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49642940517)
+succeeded and automatically launched ML
+[49643141618](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49643141618)
+via `workflow_run`. That run completed the real private training, acceptance,
+image build, GKE rollout and both-container model verification.
+See [deployment.json](run-49643141618/deployment.json),
+[gate.json](run-49643141618/gate.json) and
+[run metadata](run-49643141618/run-summary.json). This is actual automatic
+codebase-update execution, beyond the earlier manually initiated run.
+
 ## Executed local development validation
 
 The code at `08e82fd` was run on the previously supplied private feature table

@@ -1,0 +1,334 @@
+{
+  "audited_main": "54ca0f2966276474a58daa405c872d482d20dc57",
+  "review_branch": "docs/ms5-final-audit",
+  "scope": "Current remote branch and PR heads at audit; later commits require a new check",
+  "branches": 35,
+  "pull_requests": 30,
+  "heads": [
+    {
+      "ref": "origin/data-versioning",
+      "sha": "a929d5c6fd2d7ea3fa9f00ff2747733ac2178be2",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/docs/ms2-wireframe",
+      "sha": "8039431796272804a3606de71758e91f80b6c131",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/docs/ms4-judy-readme",
+      "sha": "0c3c571dd8817ce7351bf5c280e8690d8801f572",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/docs/ms5-delivery-evidence",
+      "sha": "4c9b1661ac4808c894eb746681eda22358710ca0",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/docs/ms5-gke-readme",
+      "sha": "d3c4017e4af5a3f982c3cf4777cc1758b89faa4d",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/docs/ms5-main-cleanup",
+      "sha": "8c180c1952f393726888aa2fed9948e69d72d837",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/docs/ms5-ml-deployment-evidence",
+      "sha": "df7a40409442ffc1575af5bae2a16d92499c8a18",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/feat/ms5-ml-pipeline",
+      "sha": "965ae7eb776c11cf5857e38fc8d8987801dedfa6",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/feature/backend-api",
+      "sha": "0352508c93deee79afcdb52fe60b74aed71e6724",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/feature/llm-ocr",
+      "sha": "26f820408759a1cf7334b6d863f329814da83e64",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/feature/ms5-landing-page",
+      "sha": "f63d8091db1bf040abfbe9977a2d181d8154c176",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/feature/ocr-teacher-context",
+      "sha": "470ca6208c27d87b861a3abd71967d4a6c0287a3",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/feature/streamlit-frontend",
+      "sha": "c573319ec2b1d6f040cc3581b3efb897643bdadf",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/final-integration",
+      "sha": "92ed9da55516ccc3ea622b94a865e6a1758ca364",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/fix/frontend-instruments",
+      "sha": "4096f38d5b605dcacd272d4f08d680465ed516c3",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/fix/gcsfuse-sidecar",
+      "sha": "dc1d6c313207639d9bd7f346614b7829c3153a01",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/fix/ms5-chatbox-memory",
+      "sha": "7246f632e338cf362cceb03d9b09a9a00d1c77a2",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/fix/ms5-focused-review",
+      "sha": "8d840ad951ca847c54db9af6a052ece5e8485ad2",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/fix/ms5-nine-feature-training",
+      "sha": "cfdcfce30ef7d188768cf60b616cc98345cc794c",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/fix/ms5-review-layout",
+      "sha": "b4a12ee4a0fb15ed59b5bedddc4407a43b713200",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/fix/ms5-visible-comments",
+      "sha": "afd6eca0bd3a240e2a92e09620713ae6ae1c6f5a",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/fix/ms5-workspace-layout",
+      "sha": "a1e05d7d0700f248972196aa5107534cbeb6cb4d",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/integration/full-pipeline",
+      "sha": "755f962cf30a2d39a7839724640589b1d52e3651",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/main",
+      "sha": "54ca0f2966276474a58daa405c872d482d20dc57",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/milestone2",
+      "sha": "58fb26022ea2f121d96dac7f9549096ed125c9e7",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/milestone3",
+      "sha": "4e0d781c8fc997c0dc5afaf4979453751b06fce7",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/milestone4",
+      "sha": "755f962cf30a2d39a7839724640589b1d52e3651",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/ms3_jj",
+      "sha": "dc4e0e5f18499151874d03a219941048634a2b3c",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/ms4-combined",
+      "sha": "ac1b673bce768e621bd47a29801a7bc7cf10909c",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/ms4-comparison",
+      "sha": "1abbc840a1e55d415c737765a20a0f2c970f7016",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/ms4-image-notes",
+      "sha": "1fa28f008aed96de3428e941886187ef4d64c015",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/ms4-integration",
+      "sha": "623a9cfd3965b21993a8732976cf0a2a9b9afb77",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/ms4_jj",
+      "sha": "a3e40018203b4c33debf6d837a783ae44039c363",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/ms5_jj",
+      "sha": "afd6eca0bd3a240e2a92e09620713ae6ae1c6f5a",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "origin/release/ms5-main-integration",
+      "sha": "47ce3b0f765799efda8100811c2611746060ed58",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/1",
+      "sha": "667520b72c504f9dcbdd55d5110933532e65b45a",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/10",
+      "sha": "623a9cfd3965b21993a8732976cf0a2a9b9afb77",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/11",
+      "sha": "ac1b673bce768e621bd47a29801a7bc7cf10909c",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/12",
+      "sha": "a3e40018203b4c33debf6d837a783ae44039c363",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/13",
+      "sha": "1fa28f008aed96de3428e941886187ef4d64c015",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/14",
+      "sha": "0c3c571dd8817ce7351bf5c280e8690d8801f572",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/15",
+      "sha": "968a2cc2cf63222e5892c1f97756454a1316dce0",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/16",
+      "sha": "8d840ad951ca847c54db9af6a052ece5e8485ad2",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/17",
+      "sha": "b4a12ee4a0fb15ed59b5bedddc4407a43b713200",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/18",
+      "sha": "a1e05d7d0700f248972196aa5107534cbeb6cb4d",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/19",
+      "sha": "afd6eca0bd3a240e2a92e09620713ae6ae1c6f5a",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/2",
+      "sha": "08a694ed17d704ea641340f552221fa3baf6cca7",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/20",
+      "sha": "f63d8091db1bf040abfbe9977a2d181d8154c176",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/21",
+      "sha": "7246f632e338cf362cceb03d9b09a9a00d1c77a2",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/22",
+      "sha": "4c9b1661ac4808c894eb746681eda22358710ca0",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/23",
+      "sha": "47ce3b0f765799efda8100811c2611746060ed58",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/24",
+      "sha": "8c180c1952f393726888aa2fed9948e69d72d837",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/25",
+      "sha": "92ed9da55516ccc3ea622b94a865e6a1758ca364",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/26",
+      "sha": "7e27ce255f8928474e8ee4061ea648b3ddc81641",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/27",
+      "sha": "d3c4017e4af5a3f982c3cf4777cc1758b89faa4d",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/28",
+      "sha": "cfdcfce30ef7d188768cf60b616cc98345cc794c",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/29",
+      "sha": "965ae7eb776c11cf5857e38fc8d8987801dedfa6",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/3",
+      "sha": "f51a526e7eb5edabb2aea4d55316cde07fb874c4",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/30",
+      "sha": "df7a40409442ffc1575af5bae2a16d92499c8a18",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/4",
+      "sha": "26f820408759a1cf7334b6d863f329814da83e64",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/5",
+      "sha": "8039431796272804a3606de71758e91f80b6c131",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/6",
+      "sha": "a929d5c6fd2d7ea3fa9f00ff2747733ac2178be2",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/7",
+      "sha": "44cd7f9d9e83986c9c63ebfcf9a5f0e6ff418384",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/8",
+      "sha": "470ca6208c27d87b861a3abd71967d4a6c0287a3",
+      "included_in_review_branch": true
+    },
+    {
+      "ref": "pr-audit/9",
+      "sha": "755f962cf30a2d39a7839724640589b1d52e3651",
+      "included_in_review_branch": true
+    }
+  ]
+}

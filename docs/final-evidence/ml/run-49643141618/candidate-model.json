@@ -1,0 +1,55 @@
+{
+  "format": "affine-logistic-json-v1",
+  "model_id": "ms5-v5-nine-feature-logistic-candidate",
+  "features": [
+    "page_count",
+    "ocr_character_count",
+    "uncertain_span_count",
+    "ocr_needs_review",
+    "ocr_word_count",
+    "uncertainty_per_100_characters",
+    "unclear_marker_count",
+    "adult_character_count",
+    "adult_to_verbatim_length_ratio"
+  ],
+  "coefficients": [
+    -1.9707082906878028,
+    -0.004610688670999565,
+    -0.15289585017813836,
+    2.6800018580577656,
+    0.04930237896683028,
+    0.4658838691042163,
+    2.03159005152531,
+    -0.005843661051556161,
+    -1.3176564358073442
+  ],
+  "intercept": -0.5859977295831929,
+  "threshold": 0.5,
+  "label_cutoff_cer_no_spaces": 0.15,
+  "input_profile": {
+    "prompt_version": "v5",
+    "model": "gpt-6.1-terra",
+    "system_prompt_sha256": "bdd78ef782ebf6a1b2d031726faa833f775beb887fa665a064cb3110b458f3d6",
+    "cross_document_memory": false
+  },
+  "status": "development_candidate",
+  "export_method": "Exact affine composition of fitted variance selection, scaling and logistic regression",
+  "source_model_sha256": "7aed2c402a5321ced294c0c988459ac28dae5969bbb37fab8b8b2f8a25251f28",
+  "verification": {
+    "rows_checked": 455,
+    "max_probability_absolute_difference": 3.3306690738754696e-16,
+    "decision_disagreements_at_0_5": 0
+  },
+  "training_provenance": {
+    "data_sha256": "69174b887e5efdbbc016459c5c5ac753f48902a72f8ff3f080681de98f4f1c53",
+    "contract_sha256": "95bab070265749f7ac2d57b8ad4aa53c3227406f7f568d1036ef61d4e9a49a3d",
+    "source_sha256": {
+      "pipeline.py": "b500d8de749506e25901f3c7c9b402c2fc3f2018ad09b018506bf81876c715b8",
+      "serving_export.py": "0fab5b1344cdfb15b5d076cacd5d0b864d28baa9af54e3e345c4784c27dd5d9c",
+      "training_selection.py": "d98d646ec0e79049fe204f4879991c781633b0dc51def2623ea4f63ce6e051a9",
+      "train_priority.py": "2ce11dd103078f46bac09e343b619a7e04271b1bb8f882bde280dfa9a4b9522f",
+      "feature_schema.json": "b96b9cbe6dcb67cb3619f6a328426aaf1f10040def1993e87d0a4979c66dc36c"
+    },
+    "policy_sha256": "1268752471a113b2329215bd69c2680238dc770673679179fd246113244f0d94"
+  }
+}
