@@ -1,0 +1,30 @@
+{
+  "evaluation_type": "Same real development metrics re-evaluated under initial strict 30% workload policy; not a separate cloud deployment or independent test",
+  "policy": {
+    "scope": "development validation only; not independent final-test or production approval",
+    "recipe": "new_nine_feature_logistic",
+    "decision_threshold": 0.5,
+    "min_recall": 0.8,
+    "max_review_fraction": 0.3,
+    "min_positive_student_groups": 10,
+    "max_export_probability_error": 1e-10
+  },
+  "decision": {
+    "accepted": false,
+    "checks": {
+      "training_selection_compatible": true,
+      "fixed_classification_threshold": true,
+      "recall": true,
+      "review_fraction": false,
+      "positive_student_groups": true,
+      "export_equivalence": true
+    },
+    "failed_checks": [
+      "review_fraction"
+    ],
+    "scope": "development validation only; not independent final-test or production approval",
+    "production_approved": false
+  },
+  "model_sha256": "5e7497dc283a5e561f035af8bd42536d1458b3d25112b2deace437161509be24",
+  "code_commit": "6c2f3ba7e8973f064628df538f7944ced4874d04"
+}
