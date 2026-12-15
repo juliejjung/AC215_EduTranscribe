@@ -1,0 +1,152 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ac215-backend
+  namespace: edutranscribe
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ac215-backend
+  template:
+    metadata:
+      labels:
+        app: ac215-backend
+    spec:
+      containers:
+      - args:
+        - 'export DB_PASSWORD="$(cat /var/secrets/db-password)"
+
+          test -n "$DB_PASSWORD"
+
+          exec uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8080
+
+          '
+        command:
+        - /bin/sh
+        - -ec
+        env:
+        - name: DB_USER
+          value: ac215_app
+        - name: DB_NAME
+          value: ac215_ms5
+        - name: INSTANCE_UNIX_SOCKET
+          value: /cloudsql/sturdy-sentry-513821-e4:us-east1:ac215-postgres
+        - name: OCR_SERVICE_URL
+          value: http://ac215-ocr:8001
+        - name: OCR_AUTH_AUDIENCE
+        - name: OCR_TIMEOUT_SECONDS
+          value: '180'
+        - name: ENABLE_REVIEW_PRIORITY
+          value: 'true'
+        - name: ENABLE_OCR_RETRIEVAL
+          value: 'false'
+        - name: DATA_OUTPUT_DIR
+          value: /data/outputs
+        - name: UPLOAD_DIR
+          value: /data/upload-bucket/uploads
+        image: us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-backend@sha256:f4db7192c8df6e4334ae03f58190c8f0fb9633695c25986cc5441f4b159ac19d
+        imagePullPolicy: IfNotPresent
+        name: backend
+        ports:
+        - containerPort: 8080
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8080
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: '1'
+            ephemeral-storage: 1Gi
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            ephemeral-storage: 1Gi
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            drop:
+            - NET_RAW
+        startupProbe:
+          failureThreshold: 30
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8080
+          timeoutSeconds: 1
+        volumeMounts:
+        - mountPath: /var/secrets
+          name: db-secrets
+          readOnly: true
+        - mountPath: /cloudsql
+          name: cloudsql
+        - mountPath: /data/outputs
+          name: processed-images
+          readOnly: true
+        - mountPath: /data/upload-bucket
+          name: upload-storage
+      - args:
+        - --unix-socket=/cloudsql
+        - sturdy-sentry-513821-e4:us-east1:ac215-postgres
+        image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2
+        imagePullPolicy: IfNotPresent
+        name: cloud-sql-proxy
+        resources:
+          limits:
+            cpu: 500m
+            ephemeral-storage: 1Gi
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            ephemeral-storage: 1Gi
+            memory: 128Mi
+        securityContext:
+          capabilities:
+            drop:
+            - NET_RAW
+        volumeMounts:
+        - mountPath: /cloudsql
+          name: cloudsql
+      dnsPolicy: ClusterFirst
+      securityContext:
+        fsGroup: 2000
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: ac215-backend
+      terminationGracePeriodSeconds: 30
+      tolerations:
+      - effect: NoSchedule
+        key: kubernetes.io/arch
+        operator: Equal
+        value: amd64
+      volumes:
+      - emptyDir: {}
+        name: cloudsql
+      - csi:
+          driver: secrets-store-gke.csi.k8s.io
+          readOnly: true
+          volumeAttributes:
+            secretProviderClass: ac215-backend-secrets
+        name: db-secrets
+      - csi:
+          driver: gcsfuse.csi.storage.gke.io
+          readOnly: true
+          volumeAttributes:
+            bucketName: sturdy-sentry-513821-e4-handwriting-processed
+            mountOptions: implicit-dirs
+        name: processed-images
+      - csi:
+          driver: gcsfuse.csi.storage.gke.io
+          volumeAttributes:
+            bucketName: sturdy-sentry-513821-e4-handwriting-processed
+            mountOptions: implicit-dirs
+        name: upload-storage
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ac215-ocr
+  namespace: edutranscribe
+  annotations:
+    cloud.google.com/neg: '{"ingress":true}'
+spec:
+  ports:
+  - port: 8001
+    protocol: TCP
+    targetPort: 8001
+  selector:
+    app: ac215-ocr
+  sessionAffinity: None
+  type: ClusterIP

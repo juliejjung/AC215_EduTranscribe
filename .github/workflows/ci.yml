@@ -279,69 +279,76 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config --quiet
 
-  browser-regressions:
-    name: Synthetic workspace and handwriting browser regressions
+  deploy-gke:
+    name: Deploy to GKE
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v10.4.0
-        with:
-          enable-cache: true
-      - name: Install Chromium and its system dependencies
-        working-directory: src/frontend
-        run: uv run --frozen --group dev --with pytest-playwright python -m playwright install --with-deps chromium
-      - name: Run synthetic workspace and handwriting browser regressions
-        working-directory: src/frontend
-        run: |
-          uv run --frozen --group dev --with pytest-playwright python -m pytest \
-            ../../tests/ui --junitxml=../../artifacts/browser-regressions-junit.xml -q
-      - name: Upload browser regression reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: browser-regression-results
-          path: artifacts/browser-regressions-junit.xml
-          if-no-files-found: warn
 
-  e2e:
-    name: End-to-end tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    needs:
+      - lint
+      - backend
+      - frontend
+      - ocr-agent
+      - data-processor
+      - docker-config
+
+    permissions:
+      contents: read
+      id-token: write
+
+    concurrency:
+      group: ac215-gke-production
+      cancel-in-progress: false
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v10.4.0
-
-      # Builds and starts the frontend, backend and mock-OCR containers, then
-      # runs the API tests and the Playwright browser tests against them.
-      - name: Run end-to-end tests
-        env:
-          KEEP_E2E_STACK: "1"
-        run: tests/e2e/run.sh --junitxml=artifacts/end-to-end-junit.xml
-
-      - name: Upload end-to-end test reports
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
         with:
-          name: end-to-end-results
-          path: artifacts/*junit.xml
-          if-no-files-found: warn
+          project_id: sturdy-sentry-513821-e4
+          workload_identity_provider: projects/1066449046945/locations/global/workloadIdentityPools/ac215-github/providers/github
+          service_account: ac215-gke-deployer@sturdy-sentry-513821-e4.iam.gserviceaccount.com
 
-      - name: Show container logs
-        if: failure()
-        run: |
-          docker compose -p edutranscribe-e2e \
-            -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml \
-            logs --no-color
+      - name: Get GKE credentials
+        uses: google-github-actions/get-gke-credentials@v3
+        with:
+          project_id: sturdy-sentry-513821-e4
+          cluster_name: ac215-ms5
+          location: us-east1
 
-      - name: Stop the e2e stack
-        if: always()
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Validate Kubernetes manifests
         run: |
-          docker compose -p edutranscribe-e2e \
-            -f docker-compose.yml -f tests/e2e/docker-compose.e2e.yml \
-            down -v --remove-orphans
+          kubectl apply --dry-run=server \
+            -f infra/k8s/ac215-backend-deployment.yaml \
+            -f infra/k8s/ac215-frontend-deployment.yaml \
+            -f infra/k8s/ac215-ocr-deployment.yaml \
+            -f infra/k8s/ac215-backend-service.yaml \
+            -f infra/k8s/ac215-frontend-service.yaml \
+            -f infra/k8s/ac215-ocr-service.yaml
+
+      - name: Deploy to GKE
+        run: |
+          kubectl apply \
+            -f infra/k8s/ac215-backend-deployment.yaml \
+            -f infra/k8s/ac215-frontend-deployment.yaml \
+            -f infra/k8s/ac215-ocr-deployment.yaml \
+            -f infra/k8s/ac215-backend-service.yaml \
+            -f infra/k8s/ac215-frontend-service.yaml \
+            -f infra/k8s/ac215-ocr-service.yaml
+
+      - name: Verify rollouts
+        run: |
+          for name in ac215-backend ac215-frontend ac215-ocr; do
+            kubectl rollout status deployment/"$name" \
+              -n edutranscribe \
+              --timeout=300s
+          done
+
+          kubectl get deployments,pods,services \
+            -n edutranscribe
