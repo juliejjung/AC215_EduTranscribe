@@ -11,7 +11,7 @@ result must not be described as a real deployment. Never add student-level data.
 
 ## Executed local development validation
 
-The code at `6c2f3ba` was run on the previously supplied private feature table
+The code at `08e82fd` was run on the previously supplied private feature table
 (data SHA `69174b887e5efdbbc016459c5c5ac753f48902a72f8ff3f080681de98f4f1c53`).
 It passed the owner-confirmed 40% demo gate: recall 11/12=91.67%, review
 38/105=36.19%, 11 positive validation students. JSON export preserved all

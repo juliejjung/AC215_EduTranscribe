@@ -1,7 +1,7 @@
 {
-  "code_commit": "6c2f3ba7e8973f064628df538f7944ced4874d04",
+  "code_commit": "08e82fd217c25dee28571e09433783092de51d0d",
   "training_dependency": "scikit-learn==1.6.1, numpy==2.2.6, scipy==1.15.3, joblib==1.5.1",
-  "ML_tests_passed": 14,
+  "ML_tests_passed": 15,
   "backend_tests_passed": 104,
   "frontend_tests_passed": 139,
   "pre_commit": "passed",

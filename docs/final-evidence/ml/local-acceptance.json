@@ -11,13 +11,13 @@
   "failed_checks": [],
   "scope": "development validation only; not independent final-test or production approval",
   "production_approved": false,
-  "model_sha256": "5e7497dc283a5e561f035af8bd42536d1458b3d25112b2deace437161509be24",
+  "model_sha256": "9dfa2d7f0decb62772b480701faa08b162dc70596d626560cac61aa0cc4f3b84",
   "provenance": {
     "data_sha256": "69174b887e5efdbbc016459c5c5ac753f48902a72f8ff3f080681de98f4f1c53",
     "contract_sha256": "95bab070265749f7ac2d57b8ad4aa53c3227406f7f568d1036ef61d4e9a49a3d",
-    "code_commit": "6c2f3ba7e8973f064628df538f7944ced4874d04",
+    "code_commit": "08e82fd217c25dee28571e09433783092de51d0d",
     "source_sha256": {
-      "pipeline.py": "c6d59e6d30f62097e79333527f51e5e146b5693aceb4c690eaafa4e95e31612c",
+      "pipeline.py": "b500d8de749506e25901f3c7c9b402c2fc3f2018ad09b018506bf81876c715b8",
       "serving_export.py": "0fab5b1344cdfb15b5d076cacd5d0b864d28baa9af54e3e345c4784c27dd5d9c",
       "training_selection.py": "d98d646ec0e79049fe204f4879991c781633b0dc51def2623ea4f63ce6e051a9",
       "train_priority.py": "2ce11dd103078f46bac09e343b619a7e04271b1bb8f882bde280dfa9a4b9522f",

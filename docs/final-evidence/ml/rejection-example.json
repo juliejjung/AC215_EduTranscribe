@@ -25,6 +25,6 @@
     "scope": "development validation only; not independent final-test or production approval",
     "production_approved": false
   },
-  "model_sha256": "5e7497dc283a5e561f035af8bd42536d1458b3d25112b2deace437161509be24",
-  "code_commit": "6c2f3ba7e8973f064628df538f7944ced4874d04"
+  "model_sha256": "9dfa2d7f0decb62772b480701faa08b162dc70596d626560cac61aa0cc4f3b84",
+  "code_commit": "08e82fd217c25dee28571e09433783092de51d0d"
 }
