@@ -1,0 +1,6 @@
+=== SCALE DOWN: 3 TO 1 REPLICA ===
+Tue Dec 15 17:16:51 UTC 2026
+NAME             READY   UP-TO-DATE   AVAILABLE   AGE
+ac215-frontend   1/1     1            1           2d16h
+NAME                             READY   STATUS    RESTARTS   AGE
+ac215-frontend-ff499fb8d-n98mg   1/1     Running   0          39h

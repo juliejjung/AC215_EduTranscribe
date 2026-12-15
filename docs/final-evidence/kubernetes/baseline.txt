@@ -1,0 +1,4 @@
+NAME             READY   UP-TO-DATE   AVAILABLE   AGE
+ac215-backend    1/1     1            1           2d15h
+ac215-frontend   1/1     1            1           2d16h
+ac215-ocr        1/1     1            1           2d16h
