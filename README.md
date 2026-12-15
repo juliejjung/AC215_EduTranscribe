@@ -22,15 +22,16 @@ Scan this direct-link QR code to open the application:
 - [MS5 requirements, evidence, and outstanding work](docs/ms5/evidence-index.md)
 - [Tests, coverage, and functions with missed lines](docs/ms5/testing.md)
 - [Every PR and branch checked for release inclusion](docs/ms5/integration-audit.md)
-- [Kubernetes settings and scaling evidence commands](infra/k8s/README.md)
+- [Kubernetes manifests, auto-deployment and scaling evidence](infra/k8s/README.md)
 - [Cloud Run configuration snapshot and deployment notes](infra/cloud-run/README.md)
 - [ML workflow and model-version boundaries](docs/ms5/ml-workflow.md)
 - [PostgreSQL and real Cloud SQL migration validation](docs/ms5/cloud-sql-validation.md)
 
-PR [#23](https://github.com/juliejjung/AC215_EduTranscribe/pull/23) merged into
-`main` at `aeba17f`. Its [push CI run](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999)
-passed all 11 jobs. The badge follows `main`; the evidence index records the
-verified release and outstanding deployment work.
+PR [#23](https://github.com/juliejjung/AC215_EduTranscribe/pull/23) merged the
+integrated release into `main`, and PRs #25 and #26 added the GKE manifests and
+automatic deployment. The [push CI run for `91482a1`](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49609660690)
+passed all 10 jobs, including `Deploy to GKE`. The badge follows `main`; the
+evidence index records the verified release and remaining work.
 
 ## Use the application
 
@@ -53,7 +54,7 @@ retrieval is a separate, default-disabled feature.
 | --- | --- |
 | `src/` | Frontend, backend, OCR, preprocessing and shared image utilities |
 | `tests/` | Cross-service, browser and PostgreSQL integration tests |
-| `infra/` | Cloud Run configuration and Kubernetes runbooks |
+| `infra/` | Cloud Run configuration, Kubernetes manifests and scaling script |
 | `scripts/` | Release source audit and HTTP integration runner |
 | `docs/` | Current guides, validation evidence and milestone history |
 | `data/` | DVC pointers; private datasets are excluded from Git |
@@ -71,9 +72,10 @@ retrieval is a separate, default-disabled feature.
 | Priority training | `src/ocr-agent/training` | Offline classifier experiments, distinct from training the OCR foundation model |
 
 Cloud Storage holds assets; Cloud SQL stores durable application state. The
-public demo runs on Cloud Run. The separately reported GKE deployment uses
-private ClusterIP services; complete manifests and scaling logs remain pending.
-Cloud Run deployment does not replace the MS5 Kubernetes requirements.
+public demo runs on Cloud Run. The same three services also run on GKE
+(`ac215-ms5`, namespace `edutranscribe`) as private ClusterIP services, defined
+by the [manifests in `infra/k8s`](infra/k8s/README.md), with recorded 1→3→1
+replica [scaling logs](docs/final-evidence/kubernetes/).
 
 ## Prerequisites and local setup
 
@@ -127,8 +129,13 @@ release source-inclusion audit. It uploads JUnit and coverage artifacts and enfo
 
 HTTP tests use a throwaway database/upload volume and mock OCR. PostgreSQL tests
 use disposable schemas on a dedicated test database. Neither needs cloud
-credentials. This workflow does **not** implement Kubernetes auto-deployment or
-automated ML retraining/promotion.
+credentials.
+
+On pushes to `main` only, the `Deploy to GKE` job runs after the lint, unit and
+Compose jobs pass. It authenticates through Workload Identity Federation,
+validates the manifests with a server-side dry run, applies them and waits for
+every rollout ([details](infra/k8s/README.md#automatic-deployment-from-main)).
+The workflow does **not** implement automated ML retraining or promotion.
 
 ## Deployment and migrations
 
@@ -158,8 +165,10 @@ Runtime table creation and a working UI do not establish migration success.
   grade. Missing saved OCR features can produce **Not assessed**. Do not invent
   features to backfill historical rows.
 - Classroom time savings and learning outcomes have not been measured.
-- Cloud SQL migration evidence, GKE manifests/scaling, main-to-GKE deployment,
-  and ML promotion remain in the evidence index as outstanding work.
+- GKE manifests pin image digests, so new application code reaches GKE only
+  when a PR updates those digests.
+- Cloud SQL migration evidence and automated ML retraining and promotion remain
+  in the evidence index as outstanding work.
 - Keep student scans, transcripts, private manifests, credentials, database
   exports, and individual evaluation data outside Git. README figures contain
   only a synthetic sentence and a direct-link QR code. Demonstrate with approved

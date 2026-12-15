@@ -49,9 +49,9 @@ a Cloud SQL migration, GKE deployment, or paid-model validation.
 | Unit tests per container | Four locked unit jobs, JUnit artifacts, existing preprocessing suite | Merged-main run succeeded; retain that result when updating code |
 | API integration on PR | Isolated backend + mock OCR HTTP job; existing full E2E job restored from milestone4 | Merged-main run succeeded; retain that result when updating code |
 | >=70% API/backend coverage | 85.55% local; CI floor 70%; missed lines/functions listed | Preserve final-commit coverage artifact |
-| Kubernetes deployment | Owner-reported private GKE settings and validation in `infra/k8s/README.md` | Complete reviewed manifests and image/commit/infrastructure mapping |
-| Manual scaling | `capture-scaling.sh` and runbook ready | Execute scale up/down on selected cluster; attach reviewed logs/screenshots |
-| Main-to-Kubernetes deployment | No configured deployment job | Deployment owner implements authenticated test-dependent rollout and saves successful run |
+| Kubernetes deployment | Deployment, Service, service-account and deployer RBAC manifests in [`infra/k8s`](../../infra/k8s/README.md), images pinned by digest | Done |
+| Manual scaling | Frontend 1→3→1 replicas on 2026-12-15, [logs](../final-evidence/kubernetes/); `capture-scaling.sh` to repeat | Done |
+| Main-to-Kubernetes deployment | `Deploy to GKE` job (Workload Identity, after tests pass, main pushes only); [successful run 49609660690](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49609660690) | Done |
 | Real Cloud SQL migration | PostgreSQL integration tests and [Cloud SQL runbook](cloud-sql-validation.md) ready | Execute against dedicated Cloud SQL test database and save evidence |
 | Automated ML workflow | Preprocessing, OCR evaluation, offline classifier trainer, historical Vertex/W&B evidence; [model-version audit](ml-workflow.md) | Compatible training/export, data/code trigger, agreed performance gate and successful promotion/rejection evidence |
 | Video | Required: 6 minutes, MP4 >=720p; problem/solution, architecture, demo, challenges/solutions | Record/export, public link for blog, MP4 for course portal |

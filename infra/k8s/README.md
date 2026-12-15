@@ -1,70 +1,89 @@
 # EduTranscribe — GKE Deployment
 
-Namespace: edutranscribe
+Cluster: `ac215-ms5` (GKE Autopilot, `us-east1`), namespace `edutranscribe`.
 
-Services:
-- ac215-frontend: ClusterIP, port 8501
-- ac215-backend: ClusterIP, port 8080
-- ac215-ocr: ClusterIP, port 8001
+## Manifests
 
-Frontend image:
-us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-frontend@sha256:71de1fa85871561bb3bb9418be42b7886294c61ba94b5202108f636bd9c6d794
+| Service | Deployment | Service (ClusterIP) | Service account |
+| --- | --- | --- | --- |
+| Frontend (Streamlit) | [ac215-frontend-deployment.yaml](ac215-frontend-deployment.yaml) | [port 8501](ac215-frontend-service.yaml) | [ac215-frontend](ac215-frontend-serviceaccount.yaml) |
+| Backend (FastAPI + Cloud SQL Proxy + GCS Fuse) | [ac215-backend-deployment.yaml](ac215-backend-deployment.yaml) | [port 8080](ac215-backend-service.yaml) | [ac215-backend](ac215-backend-serviceaccount.yaml) |
+| OCR service | [ac215-ocr-deployment.yaml](ac215-ocr-deployment.yaml) | [port 8001](ac215-ocr-service.yaml) | [ac215-ocr](ac215-ocr-serviceaccount.yaml) |
 
-Cloud SQL Proxy image:
-gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.2
+Each Deployment pins its image by digest and sets readiness probes and CPU and
+memory requests and limits. The backend runs a
+`cloud-sql-proxy:2.28.2` sidecar (Unix socket at `/cloudsql`) and uses the
+GKE GCS Fuse CSI driver for bucket access; the pod annotation
+`gke-gcsfuse/volumes: 'true'` is required for the Fuse sidecar to be injected.
+Secrets are referenced by name only; no secret values are stored here.
 
-Frontend environment:
-API_BASE_URL=http://ac215-backend:8080
-API_AUTH_MODE=none
-ENABLE_OCR_ACTION=true
+The frontend talks to the backend at `http://ac215-backend:8080`. All three
+Services are private ClusterIP services; do not expose the GKE frontend without
+application-level access controls.
 
-The GKE services are private ClusterIP services.
+[rbac/github-deployer.yaml](rbac/github-deployer.yaml) grants the CI deployer
+identity namespace-scoped rights to update Deployments and Services and to read
+ReplicaSets and Pods. It cannot read Secrets.
 
-The GKE deployment was validated with:
-- FastAPI health and submission retrieval
-- Handwriting image retrieval
-- OCR transcription
-- Review-priority scoring
-- Teacher review persistence
+## Automatic deployment from `main`
 
-This document records verified settings.
-Complete Kubernetes manifests and external infrastructure
-dependencies still need to be captured and reviewed.
+The `Deploy to GKE` job in [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
+runs only on pushes to `main`, after the lint, backend, frontend, OCR agent,
+data processor and Docker Compose jobs pass. It:
 
-## Capture manual scaling (operator action)
+1. authenticates to Google Cloud with Workload Identity Federation as
+   `ac215-gke-deployer` (no stored keys);
+2. gets cluster credentials for `ac215-ms5`;
+3. validates every manifest with `kubectl apply --dry-run=server`;
+4. applies the manifests;
+5. waits up to 5 minutes for each rollout and lists the resulting pods and services.
 
-The validation above was reported by the deployment owner. This snapshot does
-not include complete manifests or an executed scaling log. These commands are
-a runbook, not evidence of a completed run. Select a test deployment/context:
+A concurrency group (`ac215-gke-production`) prevents overlapping rollouts.
+
+Successful run: [49609660690](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49609660690)
+(merge of PR #26, commit `91482a1`; all 10 jobs passed, and all three
+Deployments reported `successfully rolled out`).
+
+The first run, [49606887236](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49606887236)
+(PR #25), applied the manifests, but the backend rollout timed out because the
+manifest was missing the GCS Fuse annotation. The old pod kept serving, and PR
+#26 restored the annotation.
+
+To ship new application code to GKE, update the image digest in the
+corresponding Deployment manifest in the same PR. Merging changes that leave
+the manifests untouched reapplies them unchanged.
+
+## Manual scaling evidence
+
+Captured on 2026-12-15 (UTC), frontend scaled from 1 to 3 replicas and back:
+
+- [baseline.txt](../../docs/final-evidence/kubernetes/baseline.txt): all three
+  Deployments at 1/1
+- [scale-up.txt](../../docs/final-evidence/kubernetes/scale-up.txt): 17:16:26,
+  `ac215-frontend` 3/3 ready, two new pods running
+- [scale-down.txt](../../docs/final-evidence/kubernetes/scale-down.txt): 17:16:51,
+  back to 1/1 with the original pod
+
+To repeat the test, select the cluster context and run
+[capture-scaling.sh](capture-scaling.sh), which refuses HPA-managed targets,
+waits for readiness and restores the original replica count:
 
 ```bash
-kubectl config get-contexts
-kubectl --context="$GKE_CONTEXT" -n edutranscribe get deployments
-kubectl --context="$GKE_CONTEXT" -n edutranscribe get services
+gcloud container clusters get-credentials ac215-ms5 --region us-east1 \
+  --project sturdy-sentry-513821-e4
+kubectl -n edutranscribe get deployments,services
 
-# For an existing one-replica frontend, scale to two and restore one:
 bash infra/k8s/capture-scaling.sh \
-  "$GKE_CONTEXT" edutranscribe ac215-frontend 2 \
+  "$(kubectl config current-context)" edutranscribe ac215-frontend 3 \
   artifacts/gke-scaling
 ```
 
-The script checks current replicas, refuses an HPA-managed target, records the
-context and commands, waits for readiness, and restores the original count.
-Choose a peak larger than the starting count. It does not create a cluster or
-expose a service. Review and attach `artifacts/gke-scaling/scaling.log` after
-execution; add screenshots if useful.
+Review `artifacts/gke-scaling/scaling.log` before committing it.
 
-## Items for the deployment owner
+## Validated behavior
 
-- Capture/review Deployment and Service manifests, namespace, service identities,
-  storage mounts, Cloud SQL Proxy configuration, probes, resource requests/limits,
-  and external dependencies. Store secret references, never plaintext values or
-  exported Secrets.
-- Attach scale-up/scale-down logs and deployed image/commit mapping.
-- Configure authenticated GitHub Actions deployment after a merge to `main`,
-  dependent on successful tests, and retain its run link. No GKE deployment
-  workflow exists in this audited branch.
-- Provide [dedicated Cloud SQL test-database migration evidence](../../docs/ms5/cloud-sql-validation.md).
+The deployment owner validated FastAPI health and submission retrieval,
+handwriting image retrieval, OCR transcription, review-priority scoring and
+teacher review persistence on GKE.
 
-Do not expose the GKE frontend without appropriate
-application-level access controls.
+Still open: [migration evidence from a dedicated Cloud SQL test database](../../docs/ms5/cloud-sql-validation.md).
