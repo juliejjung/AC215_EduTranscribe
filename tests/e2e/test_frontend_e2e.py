@@ -71,7 +71,11 @@ def test_upload_a_scan_then_transcribe_and_review_it(app: Page):
     app.get_by_role("button", name="Check and save").click()
 
     # the checklist shows every check, and the scan is saved
-    expect(app.get_by_role("heading", name="Scan saved")).to_be_visible()
+    # Locator timeouts do not apply to expect(); allow the existing step
+    # budget for PDF checks and persistence before inspecting the result.
+    expect(app.get_by_role("heading", name="Scan saved")).to_be_visible(
+        timeout=STEP_TIMEOUT
+    )
     expect(app.get_by_text("The scan passed every check.")).to_be_visible()
     for label in ("No damaged pages", "No blank pages", "No duplicate pages",
                   "Readable resolution", "Student ID matches"):
@@ -113,6 +117,6 @@ def test_blank_scan_shows_failed_checklist(app: Page):
     app.get_by_role("button", name="Check and save").click()
 
     expect(app.get_by_role("heading", name="The scan did not pass the checks")) \
-        .to_be_visible()
+        .to_be_visible(timeout=STEP_TIMEOUT)
     expect(app.get_by_text("Every page is blank").first).to_be_visible()
     expect(app.get_by_role("button", name="Save anyway")).to_be_visible()
