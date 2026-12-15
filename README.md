@@ -27,10 +27,11 @@ Scan this direct-link QR code to open the application:
 - [ML workflow and model-version boundaries](docs/ms5/ml-workflow.md)
 - [PostgreSQL and real Cloud SQL migration validation](docs/ms5/cloud-sql-validation.md)
 
-PR [#23](https://github.com/juliejjung/AC215_EduTranscribe/pull/23) merged into
-`main` at `aeba17f`. Its [push CI run](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49588533999)
-passed all 11 jobs. The badge follows `main`; the evidence index records the
-verified release and outstanding deployment work.
+The application release at `7eb73ee` passed
+[main push CI](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49627950575)
+and [real ML training-to-GKE promotion](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49629417998).
+The badge follows `main`; the evidence index distinguishes application release
+proof from later documentation commits and independent-evaluation limitations.
 
 ## Use the application
 
@@ -71,8 +72,9 @@ retrieval is a separate, default-disabled feature.
 | Priority training | `src/ocr-agent/training` | Offline classifier experiments, distinct from training the OCR foundation model |
 
 Cloud Storage holds assets; Cloud SQL stores durable application state. The
-public demo runs on Cloud Run. The separately reported GKE deployment uses
-private ClusterIP services; complete manifests and scaling logs remain pending.
+public demo runs on Cloud Run. The GKE deployment uses private ClusterIP services;
+[manifests](infra/k8s/README.md), [scaling logs](docs/final-evidence/kubernetes/scale-up.txt)
+and [CI deployment evidence](docs/final-evidence/cicd/README.md) are retained.
 Cloud Run deployment does not replace the MS5 Kubernetes requirements.
 
 ## Prerequisites and local setup
@@ -128,8 +130,8 @@ release source-inclusion audit. It uploads JUnit and coverage artifacts and enfo
 HTTP tests use a throwaway database/upload volume and mock OCR. PostgreSQL tests
 use disposable schemas on a dedicated test database. Neither needs cloud
 credentials. The separate [ML pipeline](docs/ms5/ml-pipeline-runbook.md) adds opt-in
-retraining, acceptance checks and GKE model promotion. Its real deployment
-evidence must be recorded separately from unit-test success.
+retraining, acceptance checks and GKE model promotion. Its [successful real GKE run and runtime proof](docs/final-evidence/ml/README.md)
+are recorded separately from unit-test success.
 
 ## Deployment and migrations
 
@@ -148,7 +150,7 @@ uv run --frozen --group dev alembic upgrade head
 
 Back up and confirm the target/schema before an application DB upgrade.
 Fresh/historical SQLite and local PostgreSQL tests are distinct from
-[the pending real Cloud SQL check](docs/ms5/cloud-sql-validation.md).
+[the recorded dedicated Cloud SQL check](docs/final-evidence/database/README.md).
 Runtime table creation and a working UI do not establish migration success.
 
 ## Known limitations and data handling
@@ -159,8 +161,9 @@ Runtime table creation and a working UI do not establish migration success.
   grade. Missing saved OCR features can produce **Not assessed**. Do not invent
   features to backfill historical rows.
 - Classroom time savings and learning outcomes have not been measured.
-- Cloud SQL migration evidence, GKE manifests/scaling, main-to-GKE deployment,
-  and ML promotion remain in the evidence index as outstanding work.
+- Cloud SQL migration, GKE scaling/deployment and ML promotion evidence are
+  linked in the [evidence index](docs/ms5/evidence-index.md). ML acceptance uses
+  development data and a workload policy chosen after reviewing those results.
 - Keep student scans, transcripts, private manifests, credentials, database
   exports, and individual evaluation data outside Git. README figures contain
   only a synthetic sentence and a direct-link QR code. Demonstrate with approved

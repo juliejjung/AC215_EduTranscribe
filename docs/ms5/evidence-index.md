@@ -9,6 +9,12 @@ merged the milestone4 baseline and subsequent updates into `main` at
 passed all 11 jobs. [Recorded run metadata](evidence/main-ci-summary.json)
 retains the exact commit and job conclusions.
 
+Subsequent application release `7eb73ee` passed
+[main CI 49627950575](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49627950575)
+and [real ML rollout 49629417998](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49629417998).
+The original source audit below remains a historical snapshot; the archived
+[ML proof](../final-evidence/ml/README.md) records the newer deployed version.
+
 ## Release identity and source coverage
 
 - Requested baseline: **milestone4**, `755f962cf30a2d39a7839724640589b1d52e3651`,
@@ -49,14 +55,14 @@ a Cloud SQL migration, GKE deployment, or paid-model validation.
 | Unit tests per container | Four locked unit jobs, JUnit artifacts, existing preprocessing suite | Merged-main run succeeded; retain that result when updating code |
 | API integration on PR | Isolated backend + mock OCR HTTP job; existing full E2E job restored from milestone4 | Merged-main run succeeded; retain that result when updating code |
 | >=70% API/backend coverage | 85.55% local; CI floor 70%; missed lines/functions listed | Preserve final-commit coverage artifact |
-| Kubernetes deployment | Owner-reported private GKE settings and validation in `infra/k8s/README.md` | Complete reviewed manifests and image/commit/infrastructure mapping |
-| Manual scaling | `capture-scaling.sh` and runbook ready | Execute scale up/down on selected cluster; attach reviewed logs/screenshots |
-| Main-to-Kubernetes deployment | No configured deployment job | Deployment owner implements authenticated test-dependent rollout and saves successful run |
-| Real Cloud SQL migration | PostgreSQL integration tests and [Cloud SQL runbook](cloud-sql-validation.md) ready | Execute against dedicated Cloud SQL test database and save evidence |
-| Automated ML workflow | Preprocessing, OCR evaluation, offline classifier trainer, historical Vertex/W&B evidence; [model-version audit](ml-workflow.md) | Compatible training/export, data/code trigger, agreed performance gate and successful promotion/rejection evidence |
-| Video | Required: 6 minutes, MP4 >=720p; problem/solution, architecture, demo, challenges/solutions | Record/export, public link for blog, MP4 for course portal |
-| Blog | Team's [course-site PR #33](https://github.com/Harvard-IACS/AC215-Projects/pull/33) opened | Final authors/content/video, staff merge and published URL |
-| Self/peer review and submission | Requirements recorded | Complete forms and submit repository, MP4 and published blog link via course portal |
+| Kubernetes deployment | [Manifests/runbook](../../infra/k8s/README.md), [baseline](../final-evidence/kubernetes/baseline.txt), [ML rollout and image mapping](../final-evidence/ml/README.md) | Keep deployment mappings current after later changes |
+| Manual scaling | Owner-recorded [1 to 3 replicas](../final-evidence/kubernetes/scale-up.txt) and [3 to 1](../final-evidence/kubernetes/scale-down.txt) logs, December 15 | Completed for recorded frontend deployment |
+| Main-to-Kubernetes deployment | `deploy-gke` job and [successful main push CI 49627950575](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49627950575); accepted-model pipeline separately verifies fresh images/runtime | Recheck exact submitted-main CI after later commits |
+| Real Cloud SQL migration | Owner-recorded [dedicated Cloud SQL test DB](../final-evidence/database/README.md), [3 passing tests](../final-evidence/database/cloud-sql-migrations.log) and XML report | Completed for the recorded schemas; no production migration is inferred |
+| Automated ML workflow | Nine-feature training/export, demo gate, configured code/data hooks and successful real GKE promotion: [run 49629417998](https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49629417998); [archived evidence](../final-evidence/ml/README.md) | Independent final holdout and classroom validation remain outside this development result |
+| Video | Public [MP4 demo link](https://drive.google.com/file/d/14b7iZApUHcDQbNIbUDHPmAjMo5m_fL8d/view) included in the published blog | Submit video link as requested by the Canvas assignment; retain original MP4 |
+| Blog | [PR #33](https://github.com/Harvard-IACS/AC215-Projects/pull/33) merged; [published article](https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/edutranscribe/) returned HTTP 200 with the video link | Submit the published article URL |
+| Self/peer review and submission | Requirements recorded | Each member completes the forms; submit main commit hash, video link and published blog URL per Canvas |
 
 ## Previous grading findings
 
@@ -67,8 +73,9 @@ a Cloud SQL migration, GKE deployment, or paid-model validation.
   53-backend/47-frontend figures were removed from active release instructions.
 - **Frozen-lock run:** prior successful runs were retrieved and fresh locked
   backend/frontend runs completed. Merged-main run 49588533999 also succeeded.
-- **Cloud SQL:** local PostgreSQL adds meaningful dialect/schema checks but
-  does not close the required real Cloud SQL validation.
+- **Cloud SQL:** the owner subsequently recorded three passing migration tests
+  on dedicated Cloud SQL database `ac215_migration_test`; see the linked
+  database evidence. This is distinct from the earlier local PostgreSQL result.
 
 ## Finish the release
 
@@ -79,9 +86,12 @@ a Cloud SQL migration, GKE deployment, or paid-model validation.
    included; reconcile them with the team before closing or merging them.
 4. Record real cluster/Cloud SQL/ML evidence with the relevant owners. Updating
    source on GitHub does not itself deploy the public Cloud Run application.
-5. Finish video/blog/forms and course portal submission by **December 15,
-   10 PM ET**. The blog must be merged by that deadline under the staff notice.
+5. Video and published blog links are available. Complete remaining forms and
+   submit the final main commit hash, video link and published blog URL on
+   Canvas by **December 15, 10 PM ET**.
 
-No cloud service or cloud database was changed during this integration, and no
-paid model request was made. Local tests use synthetic data. The task lacks GCP
-credentials, gcloud and kubectl; real cloud items above remain explicit gaps.
+The initial source integration made no cloud changes. Subsequently, the owner
+configured scoped permissions and private feature inputs in Cloud Shell, and
+real ML run 49629417998 successfully promoted the model to GKE. That run made
+no paid OCR request and did not change Cloud Run or migrate a database. Its
+archived evidence is scoped separately from local synthetic tests.

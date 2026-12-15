@@ -1,0 +1,1 @@
+us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-frontend-ml@sha256:053b9614be6615b046e542fbae43e7d5a304fb787825102c84928db9e7113623

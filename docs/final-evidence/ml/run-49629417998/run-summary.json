@@ -1,0 +1,12 @@
+{
+  "run_id": 49629417998,
+  "run_url": "https://github.com/juliejjung/AC215_EduTranscribe/actions/runs/49629417998",
+  "event": "workflow_dispatch",
+  "conclusion": "success",
+  "code_commit": "7eb73eea0f98aaacfa94b60c854c99ec82fc51a2",
+  "finished_at": "2026-12-15T19:40:08Z",
+  "artifact_id": 16921464544,
+  "runtime_verification": "Backend and frontend loaded the accepted model SHA and produced identical synthetic scores",
+  "model_sha256": "9dfa2d7f0decb62772b480701faa08b162dc70596d626560cac61aa0cc4f3b84",
+  "scope": "Real GKE app deployment; Cloud Run and final holdout were not changed"
+}
