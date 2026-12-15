@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ac215-frontend
+  namespace: edutranscribe
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ac215-frontend
+  template:
+    metadata:
+      labels:
+        app: ac215-frontend
+    spec:
+      containers:
+      - env:
+        - name: API_BASE_URL
+          value: http://ac215-backend:8080
+        - name: API_AUTH_MODE
+          value: none
+        - name: ENABLE_OCR_ACTION
+          value: 'true'
+        image: us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-frontend@sha256:71de1fa85871561bb3bb9418be42b7886294c61ba94b5202108f636bd9c6d794
+        imagePullPolicy: IfNotPresent
+        name: frontend
+        ports:
+        - containerPort: 8501
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /_stcore/health
+            port: 8501
+            scheme: HTTP
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: '1'
+            ephemeral-storage: 1Gi
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            ephemeral-storage: 1Gi
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            drop:
+            - NET_RAW
+        startupProbe:
+          failureThreshold: 30
+          httpGet:
+            path: /_stcore/health
+            port: 8501
+            scheme: HTTP
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+      dnsPolicy: ClusterFirst
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: ac215-frontend
+      terminationGracePeriodSeconds: 30
+      tolerations:
+      - effect: NoSchedule
+        key: kubernetes.io/arch
+        operator: Equal
+        value: amd64
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate

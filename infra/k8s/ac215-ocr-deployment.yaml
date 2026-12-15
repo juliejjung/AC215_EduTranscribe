@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ac215-ocr
+  namespace: edutranscribe
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ac215-ocr
+  template:
+    metadata:
+      labels:
+        app: ac215-ocr
+    spec:
+      containers:
+      - args:
+        - 'export OPENAI_API_KEY="$(cat /var/secrets/openai-api-key)"
+
+          test -n "$OPENAI_API_KEY"
+
+          exec uv run --no-sync uvicorn app.api:app --host 0.0.0.0 --port 8001
+
+          '
+        command:
+        - /bin/sh
+        - -ec
+        env:
+        - name: OCR_MODE
+          value: live
+        - name: OCR_MODEL
+          value: gpt-6.1-terra
+        image: us-east1-docker.pkg.dev/sturdy-sentry-513821-e4/cloud-run-source-deploy/ac215-ocr@sha256:03de410e611f86ed7001ec70af687a9e9f4fd5e4745ba366a12a9375c7bd230b
+        imagePullPolicy: IfNotPresent
+        name: ocr
+        ports:
+        - containerPort: 8001
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8001
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: '1'
+            ephemeral-storage: 1Gi
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            ephemeral-storage: 1Gi
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            drop:
+            - NET_RAW
+        startupProbe:
+          failureThreshold: 30
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8001
+          timeoutSeconds: 1
+        volumeMounts:
+        - mountPath: /var/secrets
+          name: ocr-secrets
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: ac215-ocr
+      terminationGracePeriodSeconds: 30
+      tolerations:
+      - effect: NoSchedule
+        key: kubernetes.io/arch
+        operator: Equal
+        value: amd64
+      volumes:
+      - csi:
+          driver: secrets-store-gke.csi.k8s.io
+          readOnly: true
+          volumeAttributes:
+            secretProviderClass: ac215-ocr-secrets
+        name: ocr-secrets
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate

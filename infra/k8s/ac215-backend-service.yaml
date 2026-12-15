@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ac215-backend
+  namespace: edutranscribe
+  annotations:
+    cloud.google.com/neg: '{"ingress":true}'
+spec:
+  ports:
+  - port: 8080
+    protocol: TCP
+    targetPort: 8080
+  selector:
+    app: ac215-backend
+  sessionAffinity: None
+  type: ClusterIP
