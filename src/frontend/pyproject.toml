@@ -4,11 +4,13 @@ version = "0.1.0"
 description = "Teacher-facing Streamlit app for reviewing AI transcriptions of student writing"
 requires-python = ">=3.11"
 dependencies = [
+    "google-auth>=2.62.2",
     "pandas>=2.0",
     "pillow>=10.1",
     "pydantic>=2.0",
     "requests>=2.31",
     "streamlit>=1.66",
+    "streamlit-image-coordinates>=0.4.1",
 ]
 
 [dependency-groups]

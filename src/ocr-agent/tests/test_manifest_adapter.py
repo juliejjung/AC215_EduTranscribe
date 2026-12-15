@@ -1,13 +1,15 @@
 
 import csv
 import json
+import pytest
 
 from PIL import Image
 
 from app.manifest_adapter import load_manifest
 
 
-def test_load_manifest(tmp_path):
+@pytest.mark.parametrize("adult_reference", [None, "", "I like my dog"])
+def test_load_manifest(tmp_path, adult_reference):
 
     # Create synthetic preprocessing output
     output_dir = tmp_path / "processed"
@@ -33,6 +35,8 @@ def test_load_manifest(tmp_path):
         "verbatim_text": "I lik my dog",
         "preprocessing_version": "pdf-render-v1.0",
     }
+    if adult_reference is not None:
+        row["adult_translation_text"] = adult_reference
 
     with manifest_path.open("w", newline="") as file:
         writer = csv.DictWriter(
@@ -52,6 +56,7 @@ def test_load_manifest(tmp_path):
     assert samples[0].record_id == "demo_001"
     assert len(samples[0].image_paths) == 2
     assert samples[0].verbatim_text == "I lik my dog"
+    assert samples[0].adult_translation_text == (adult_reference or None)
 
     assert samples[0].image_paths[0].name == "page1.png"
     assert samples[0].image_paths[1].name == "page2.png"

@@ -30,3 +30,16 @@ src/ocr-agent/outputs/
 .env
 .dvc/cache/
 .dvc/config.local
+
+# Python test coverage
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.local-models/
+
+# Private MS4 pilot feature caches and per-record experiment evidence
+src/backend/app/priority_data/bootstrap25.json
+src/frontend/core/priority_data/review25_features.json
+src/frontend/tests/priority_score_fixtures.json
+docs/ms4/*.json

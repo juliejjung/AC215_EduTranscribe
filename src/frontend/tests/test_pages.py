@@ -1,7 +1,11 @@
+
 from pathlib import Path
+from unittest.mock import patch
+
 from streamlit.testing.v1 import AppTest
 
 # local imports
+from core.api_client import APIClientError
 from core.navigation import REVIEW_PAGE
 
 APP_PATH = str(Path(__file__).resolve().parent.parent / "app.py")
@@ -84,13 +88,12 @@ def test_transcription_preview(monkeypatch):
 
 
 # Test that every row has a handwriting thumbnail image
-def test_thumbnails(monkeypatch):
+
+def test_thumbnails_disabled_for_dashboard_performance(monkeypatch):
     table = dashboard_table(run_app(monkeypatch))
 
-    assert all(
-        uri.startswith("data:image/png;base64,")
-        for uri in table["Handwriting"]
-    )
+    assert not table.empty
+    assert table["Handwriting"].isna().all()
 
 
 # Test that the dashboard shows the sidebar link
@@ -263,3 +266,74 @@ def test_review_without_selection(monkeypatch):
 
     assert not at.exception
     assert len(at.info) == 1
+
+
+# ---------- API Save Failure Handling ----------
+
+
+# Simulate a backend failure when saving a teacher review
+def fail_review_save(*args, **kwargs):
+    raise APIClientError(
+        "Unable to connect to the server. Please try again later."
+    )
+
+
+# Test that Save review failure preserves the draft
+def test_save_failure_preserves_edits(monkeypatch):
+    at = open_review(run_app(monkeypatch), FIRST_RECORD)
+
+    draft = "Important teacher note"
+    at.text_area(key=f"notes_{FIRST_RECORD}").set_value(draft)
+
+    with patch.object(
+        type(at.session_state["client"]),
+        "submit_review",
+        fail_review_save,
+    ):
+        at.button(key="save_review").click().run()
+
+    assert not at.exception
+    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.text_area(key=f"notes_{FIRST_RECORD}").value == draft
+    assert any("Review was not saved" in e.value for e in at.error)
+
+
+# Test that Save and Next failure does not navigate
+def test_save_and_next_failure_stays_on_sample(monkeypatch):
+    at = open_review(run_app(monkeypatch), FIRST_RECORD)
+
+    draft = "Unsaved note"
+    at.text_area(key=f"notes_{FIRST_RECORD}").set_value(draft)
+
+    with patch.object(
+        type(at.session_state["client"]),
+        "submit_review",
+        fail_review_save,
+    ):
+        at.button(key="save_and_next").click().run()
+
+    assert not at.exception
+    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.text_area(key=f"notes_{FIRST_RECORD}").value == draft
+    assert any("Review was not saved" in e.value for e in at.error)
+
+
+# Test that Save and continue failure does not navigate
+def test_dialog_save_failure_stays_on_sample(monkeypatch):
+    at = open_review(run_app(monkeypatch), FIRST_RECORD)
+
+    draft = "Draft note"
+    at.text_area(key=f"notes_{FIRST_RECORD}").set_value(draft)
+    at.button(key="next").click().run()
+
+    with patch.object(
+        type(at.session_state["client"]),
+        "submit_review",
+        fail_review_save,
+    ):
+        at.button(key="dialog_save").click().run()
+
+    assert not at.exception
+    assert at.title[0].value == "📝 Student 900001 · Beaver"
+    assert at.text_area(key=f"notes_{FIRST_RECORD}").value == draft
+    assert any("Review was not saved" in e.value for e in at.error)

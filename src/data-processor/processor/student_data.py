@@ -13,6 +13,32 @@ REQUIRED_COLUMNS = {
     "adult_translation_text",
 }
 
+# workbook fields copied into the manifest for a matched record
+MATCH_FIELDS = (
+    "ideas_rating",
+    "verbatim_text",
+    "adult_translation_text",
+)
+
+
+# Student IDs in the student data for one grade and cohort
+# student_data_path - path to Excel file with student data
+# grade - grade value, e.g. "G1"
+# cohort - cohort value, e.g. "K"
+# return - set of normalized student ID strings
+def known_student_ids(
+    student_data_path: Path,
+    grade: str,
+    cohort: str,
+) -> set[str]:
+    data = load_student_data(student_data_path)
+    rows = data[
+        data["grade"].astype("string").str.strip().eq(grade)
+        & data["cohort"].astype("string").str.strip().eq(cohort)
+    ]
+    return set(rows["student_id"].dropna())
+
+
 # Convert student IDs into consistent strings
 # value - student ID to normalize
 # return - normalized student ID string or None
@@ -57,8 +83,7 @@ def load_student_data(path: Path) -> pd.DataFrame:
         dtype={"ST_ID": "string"},
     )
 
-    data = data[data["grade"] == "G2"].copy()
-
+    # grade/cohort filtering is done per cohort in attach_student_data
     missing_columns = REQUIRED_COLUMNS - set(data.columns)
 
     # if any required columns are missing, raise error
@@ -87,14 +112,35 @@ def load_student_data(path: Path) -> pd.DataFrame:
 # Match each processed composition to student data
 # records - list of dicts with student ID and instrument
 # student_data_path - path to Excel file with student data
+# grade_filter - optional filter for student grade
+# cohort_filter - optional filter for student cohort
 # return - list of dicts with necessary student data
 def attach_student_data(
     records: list[dict],
     student_data_path: Path,
+    grade_filter: str | None = None,
+    cohort_filter: str | None = None,
 ) -> list[dict]:
     student_data = load_student_data(
         student_data_path
     )
+
+    # apply optional filters for grade and cohort if provided
+    if grade_filter is not None:
+        student_data = student_data[
+            student_data["grade"]
+            .astype("string")
+            .str.strip()
+            .eq(str(grade_filter))
+        ]
+
+    if cohort_filter is not None:
+        student_data = student_data[
+            student_data["cohort"]
+            .astype("string")
+            .str.strip()
+            .eq(str(cohort_filter))
+        ]
 
     enriched_records = []
 
@@ -115,6 +161,13 @@ def attach_student_data(
                 == instrument_key
             )
         ]
+
+        # repeated workbook rows with the same rating and texts are one
+        # match (e.g. the same response entered twice)
+        if len(matches) > 1 and len(
+            matches[list(MATCH_FIELDS)].astype("string").drop_duplicates()
+        ) == 1:
+            matches = matches.iloc[:1]
 
         enriched_record = record.copy()
 
